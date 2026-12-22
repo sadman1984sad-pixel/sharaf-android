@@ -188,6 +188,23 @@ class MainActivity : Activity() {
             background = rounded(C_RAISED, 12)
         }
         pageBody.addView(codeText, matchWrap())
+        val credentialStatus = text("حالة بيانات الشركة: اختر الشركة والفئة لعرض المكونات.", 11f, C_MUTED, false)
+        pageBody.addView(credentialStatus, matchWrap())
+        pageBody.addView(button("فتح إعدادات الشركة المختارة") {
+            val phone = cleanSyrianPhone(phoneInput.text.toString())
+            val selected = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
+            if (selected == null) toast("اختر الشركة أولاً") else {
+                settingsSection = when (selected.type.key) {
+                    OperatorType.MTN.key -> "mtn"
+                    OperatorType.SYRIATEL.key -> "syriatel"
+                    else -> {
+                        selectedOtherOperatorKey = selected.type.key
+                        "others"
+                    }
+                }
+                showPage("settings")
+            }
+        }, matchWrap())
 
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val copyButton = button("نسخ الكود") {
@@ -296,6 +313,9 @@ class MainActivity : Activity() {
             val selected = if (detected == null) opEntries.getOrNull(opSpinner.selectedItemPosition) else operators[detected]
             val d = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
             if (selected != null) {
+                val credentials = settings.credentialsFor(selected.type.key)
+                fun state(value: String) = if (value.isBlank()) "غير مدخل" else "مدخل"
+                credentialStatus.text = "المكونات: PIN: ${state(credentials.pin)} • BIN: ${state(credentials.binCode)} • رمز الموزع: ${state(credentials.distributorCode)} • كلمة المرور: ${state(credentials.distributorPassword)}"
                 val p = d?.let { calculatePrice(selected, it) }
                 if (d == null) priceText.text = "اختر الفئة"
                 else if (p == null) priceText.text = "أدخل سعر الصرف إذا كانت الفئة بالدولار"
@@ -306,6 +326,7 @@ class MainActivity : Activity() {
             } else {
                 priceText.text = "اختر الشركة والفئة"
                 breakdown.text = "يشمل التكلفة والربح حسب إعداداتك"
+                credentialStatus.text = "اختر الشركة لعرض حالة PIN وBIN ورمز الموزع وكلمة المرور."
                 codeText.setText("")
                 codeText.hint = "أدخل رقم هاتف صحيحاً واختر الشركة"
             }
@@ -612,6 +633,11 @@ class MainActivity : Activity() {
         syriatelSimId: String,
         mtnSimId: String
     ) {
+        val literalSecrets = listOf(pin, bin, distributor, password).filter { it.length >= 3 }
+        if (literalSecrets.any { template.contains(it) }) {
+            toast("القالب يحتوي على قيمة سرية مباشرة. استبدلها بالمتغيرات {PIN} أو {BIN} أو {DISTRIBUTOR} أو {PASSWORD} لحفظها مشفرة.")
+            return
+        }
         val credentials = settings.operatorCredentials.toMutableMap()
         credentials[operatorKey] = OperatorCredentials(pin, bin, distributor, password)
         var syriatelTemplate = settings.syriatelTemplate
