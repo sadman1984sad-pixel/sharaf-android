@@ -979,7 +979,7 @@ class MainActivity : Activity() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val request = PeriodicWorkRequestBuilder<CatalogRefreshWorker>(24, TimeUnit.HOURS)
+        val request = PeriodicWorkRequestBuilder<CatalogRefreshWorker>(24L, TimeUnit.HOURS)
             .setConstraints(constraints)
             .build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
