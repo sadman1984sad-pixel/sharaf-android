@@ -907,6 +907,13 @@ class MainActivity : Activity() {
             templateValue,
             false
         )
+        val balanceQuery = addField(
+            advanced,
+            "كود الاستعلام عن الرصيد لهذه الشريحة",
+            currentCredentials.balanceQueryCode,
+            false
+        )
+        advanced.addView(text("يُستخدم هذا الكود فقط لقراءة رصيد الشريحة وتحديث صفحة الأرصدة.", 11f, C_BLUE, false))
         advanced.addView(text(
             "المتغيرات: {PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} الرمز الثاني • {DISTRIBUTOR} رمز الموزع • {PASSWORD} كلمة المرور.",
             11f, C_MUTED, false
@@ -1010,7 +1017,8 @@ class MainActivity : Activity() {
                 serviceD?.text?.toString() ?: currentCredentials.serviceD,
                 serviceE?.text?.toString() ?: currentCredentials.serviceE,
                 syriatelSimId,
-                mtnSimId
+                mtnSimId,
+                balanceQueryCode = balanceQuery.text.toString()
             )
         }
 
@@ -1065,9 +1073,10 @@ class MainActivity : Activity() {
         serviceE: String,
         syriatelSimId: String,
         mtnSimId: String,
-        legacyConsentGranted: Boolean = false
+        legacyConsentGranted: Boolean = false,
+        balanceQueryCode: String = settings.credentialsFor(operatorKey).balanceQueryCode
     ) {
-        val hasSecrets = listOf(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
+        val hasSecrets = listOf(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE, balanceQueryCode)
             .any { it.isNotBlank() }
         if (Build.VERSION.SDK_INT < 18 && hasSecrets &&
             !storage.isLegacySecretStorageEnabled() && !legacyConsentGranted) {
@@ -1078,7 +1087,7 @@ class MainActivity : Activity() {
                 .setPositiveButton("أوافق وأتابع") { _, _ ->
                     if (storage.enableLegacySecretStorage()) {
                         saveOperatorSettings(operatorKey, template, pin, bin, distributor, password,
-                            serviceB, serviceC, serviceD, serviceE, syriatelSimId, mtnSimId, true)
+                            serviceB, serviceC, serviceD, serviceE, syriatelSimId, mtnSimId, true, balanceQueryCode)
                     } else {
                         toast("تعذر تفعيل الحفظ المحلي المشفر")
                     }
@@ -1093,7 +1102,10 @@ class MainActivity : Activity() {
             return
         }
         val credentials = settings.operatorCredentials.toMutableMap()
-        credentials[operatorKey] = OperatorCredentials(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
+        credentials[operatorKey] = OperatorCredentials(
+            pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE,
+            balanceQueryCode = balanceQueryCode.trim()
+        )
         var syriatelTemplate = settings.syriatelTemplate
         var mtnTemplate = settings.mtnTemplate
         if (operatorKey == OperatorType.SYRIATEL.key) syriatelTemplate = template.trim()
@@ -1120,7 +1132,10 @@ class MainActivity : Activity() {
             syriatelSimId = syriatelSimId,
             mtnSimId = mtnSimId
         )
-        val expectedCredentials = OperatorCredentials(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
+        val expectedCredentials = OperatorCredentials(
+            pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE,
+            balanceQueryCode = balanceQueryCode.trim()
+        )
         val saved = storage.saveSettings(settings)
         if (!saved && hasSecrets && !storage.isLegacySecretStorageEnabled()) {
             AlertDialog.Builder(this)
@@ -1130,7 +1145,7 @@ class MainActivity : Activity() {
                 .setPositiveButton("موافقة وحفظ") { _, _ ->
                     if (storage.enableLegacySecretStorage()) {
                         saveOperatorSettings(operatorKey, template, pin, bin, distributor, password,
-                            serviceB, serviceC, serviceD, serviceE, syriatelSimId, mtnSimId, true)
+                            serviceB, serviceC, serviceD, serviceE, syriatelSimId, mtnSimId, true, balanceQueryCode)
                     } else toast("تعذر تفعيل التخزين المحلي المشفر")
                 }
                 .show()
@@ -1146,6 +1161,7 @@ class MainActivity : Activity() {
             operatorKey == OperatorType.SYRIATEL.key || storage.loadCatalogJson() == catalogJson
         if (saved && restored.credentialsFor(operatorKey) == expectedCredentials && templateVerified && catalogVerified) {
             settings = restored
+            scheduleBalanceRefresh()
             toast("تم حفظ إعدادات $operatorKey والتحقق من تخزينها المشفر")
             showPage("transfer")
         } else {
