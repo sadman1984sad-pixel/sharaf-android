@@ -102,7 +102,7 @@ fun normalizeDigits(value: String): String = value.map { ch ->
 
 fun parseBalanceAmount(response: String): Double? {
     val normalized = normalizeDigits(response).replace('٫', '.').replace('،', ',')
-    val balanceLabel = Regex("(?i)(?:رصيد(?:ك)?(?:\\\\s+الحالي)?|balance|credit)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
+    val balanceLabel = Regex("(?i)(?:رصيد(?:ك)?(?:\\s+الحالي)?|balance|credit)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
     val candidate = balanceLabel.find(normalized)?.groupValues?.getOrNull(1)
         ?: Regex("(?<![0-9])([0-9]+(?:[.,][0-9]+)?)(?![0-9])").find(normalized)?.groupValues?.getOrNull(1)
     return candidate?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
