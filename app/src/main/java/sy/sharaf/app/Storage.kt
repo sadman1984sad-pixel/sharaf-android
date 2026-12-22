@@ -11,23 +11,53 @@ class LocalStorage(context: Context) {
     private val secureSecrets = SecureSecretStorage(appContext, prefs)
     private val savedSecrets get() = secureSecrets.read()
 
-    fun loadSettings(): AppSettings = AppSettings(
-        syriatelTemplate = prefs.getString("syriatel_tpl", "") ?: "",
-        mtnTemplate = prefs.getString("mtn_tpl", "") ?: "",
-        pin = savedSecrets["pin"].orEmpty(),
-        binCode = savedSecrets["bin"].orEmpty(),
-        distributorCode = savedSecrets["distributor"].orEmpty(),
-        distributorPassword = savedSecrets["password"].orEmpty(),
-        usdRate = prefs.getString("usd_rate", "0")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
-        profitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT",
-        profitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0,
-        roundingStep = prefs.getInt("rounding_step", 1).coerceIn(0, 100000),
-        syriatelSimId = prefs.getString("syriatel_sim_id", "") ?: "",
-        mtnSimId = prefs.getString("mtn_sim_id", "") ?: ""
-    )
+    fun loadSettings(): AppSettings {
+        val legacy = OperatorCredentials(
+            pin = savedSecrets["pin"].orEmpty(),
+            binCode = savedSecrets["bin"].orEmpty(),
+            distributorCode = savedSecrets["distributor"].orEmpty(),
+            distributorPassword = savedSecrets["password"].orEmpty()
+        )
+        val storedByOperator = linkedMapOf<String, OperatorCredentials>()
+        savedSecrets.keys.filter { it.startsWith("operator.") }.forEach { secretKey ->
+            val parts = secretKey.split(".")
+            if (parts.size == 3) {
+                val key = parts[1]
+                val current = storedByOperator[key] ?: OperatorCredentials()
+                storedByOperator[key] = when (parts[2]) {
+                    "pin" -> current.copy(pin = savedSecrets[secretKey].orEmpty())
+                    "bin" -> current.copy(binCode = savedSecrets[secretKey].orEmpty())
+                    "distributor" -> current.copy(distributorCode = savedSecrets[secretKey].orEmpty())
+                    "password" -> current.copy(distributorPassword = savedSecrets[secretKey].orEmpty())
+                    else -> current
+                }
+            }
+        }
+        // Older versions used one shared set of credentials. Preserve it for both carriers on upgrade.
+        val migrated = if (storedByOperator.isEmpty() &&
+            listOf(legacy.pin, legacy.binCode, legacy.distributorCode, legacy.distributorPassword).any { it.isNotBlank() }) {
+            mapOf("mtn" to legacy, "syriatel" to legacy)
+        } else storedByOperator
+
+        return AppSettings(
+            syriatelTemplate = prefs.getString("syriatel_tpl", "") ?: "",
+            mtnTemplate = prefs.getString("mtn_tpl", "") ?: "",
+            pin = legacy.pin,
+            binCode = legacy.binCode,
+            distributorCode = legacy.distributorCode,
+            distributorPassword = legacy.distributorPassword,
+            operatorCredentials = migrated,
+            usdRate = prefs.getString("usd_rate", "0")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            profitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT",
+            profitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0,
+            roundingStep = prefs.getInt("rounding_step", 1).coerceIn(0, 100000),
+            syriatelSimId = prefs.getString("syriatel_sim_id", "") ?: "",
+            mtnSimId = prefs.getString("mtn_sim_id", "") ?: ""
+        )
+    }
 
     fun saveSettings(s: AppSettings): Boolean {
-        prefs.edit()
+        val generalSaved = prefs.edit()
             .putString("syriatel_tpl", s.syriatelTemplate)
             .putString("mtn_tpl", s.mtnTemplate)
             .putString("usd_rate", s.usdRate.toString())
@@ -36,13 +66,22 @@ class LocalStorage(context: Context) {
             .putInt("rounding_step", s.roundingStep)
             .putString("syriatel_sim_id", s.syriatelSimId)
             .putString("mtn_sim_id", s.mtnSimId)
-            .apply()
-        return secureSecrets.write(mapOf(
+            .commit()
+        val secrets = linkedMapOf(
             "pin" to s.pin,
             "bin" to s.binCode,
             "distributor" to s.distributorCode,
             "password" to s.distributorPassword
-        ))
+        )
+        s.operatorCredentials.forEach { (operatorKey, credentials) ->
+            val safeKey = operatorKey.takeIf { it.matches(Regex("[a-z][a-z0-9_-]{1,30}")) } ?: return@forEach
+            secrets["operator.$safeKey.pin"] = credentials.pin
+            secrets["operator.$safeKey.bin"] = credentials.binCode
+            secrets["operator.$safeKey.distributor"] = credentials.distributorCode
+            secrets["operator.$safeKey.password"] = credentials.distributorPassword
+        }
+        val secretSaved = secureSecrets.write(secrets)
+        return generalSaved && secretSaved
     }
 
     fun loadCatalogJson(): String = prefs.getString("catalog_json", null) ?: DEFAULT_CATALOG_JSON
@@ -72,31 +111,29 @@ private class SecureSecretStorage(
         return runCatching {
             val plain = invokeApi18("decrypt", Base64.decode(blob, Base64.NO_WRAP)) as ByteArray
             val json = org.json.JSONObject(String(plain, Charsets.UTF_8))
-            mapOf(
-                "pin" to json.optString("pin"),
-                "bin" to json.optString("bin"),
-                "distributor" to json.optString("distributor"),
-                "password" to json.optString("password")
-            )
+            val values = linkedMapOf<String, String>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                values[key] = json.optString(key)
+            }
+            values
         }.getOrElse {
-            prefs.edit().remove(prefKey).apply()
+            // Keep the encrypted blob for diagnosis/recovery instead of deleting it on a transient Keystore error.
             emptyMap()
         }
     }
 
     fun write(secrets: Map<String, String>): Boolean {
         if (secrets.values.all { it.isBlank() }) {
-            prefs.edit().remove(prefKey).apply()
-            return true
+            return prefs.edit().remove(prefKey).commit()
         }
         if (Build.VERSION.SDK_INT < 18) return false
         return runCatching {
             val json = org.json.JSONObject().apply { secrets.forEach { (key, value) -> put(key, value) } }.toString()
             val encrypted = invokeApi18("encrypt", json.toByteArray(Charsets.UTF_8)) as ByteArray
-            prefs.edit().putString(prefKey, Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
-        }.onFailure {
-            prefs.edit().remove(prefKey).apply()
-        }.isSuccess
+            prefs.edit().putString(prefKey, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit()
+        }.getOrDefault(false)
     }
 
     private fun invokeApi18(methodName: String, payload: ByteArray): Any {
