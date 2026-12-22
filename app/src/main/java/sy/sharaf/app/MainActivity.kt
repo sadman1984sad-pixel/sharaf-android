@@ -3,10 +3,12 @@ package sy.sharaf.app
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.provider.ContactsContract
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -33,6 +35,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -46,6 +50,9 @@ import java.util.concurrent.TimeUnit
 private const val REQ_CALL_PHONE = 4101
 private const val REQ_READ_PHONE = 4102
 private const val REQ_CREATE_CSV = 4103
+private const val REQ_PICK_CONTACT = 4104
+private const val REQ_BALANCE_PERMISSION = 4105
+private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
 private val C_BG = Color.rgb(9, 13, 22)
 private val C_PANEL = Color.rgb(20, 28, 43)
@@ -64,7 +71,14 @@ class MainActivity : Activity() {
     private var catalogJson = DEFAULT_CATALOG_JSON
     private var operators: Map<OperatorType, OperatorData> = emptyMap()
     private var records: List<TransferRecord> = emptyList()
+    private var customers: List<Customer> = emptyList()
     private var availableSims: List<SimOption> = emptyList()
+    private var pendingTransferPhone = ""
+    private var historySearchQuery = ""
+    private var historyFromDate = ""
+    private var historyToDate = ""
+    private var historyFilteredRecords: List<TransferRecord> = emptyList()
+    private var pendingBalanceRefresh = false
     private var currentPage = ""
     private val navigationStack = mutableListOf<NavigationSnapshot>()
     private var settingsSection = "general"
@@ -90,9 +104,11 @@ class MainActivity : Activity() {
         operators = runCatching { validateCatalog(catalogJson) }
             .getOrElse { validateCatalog(DEFAULT_CATALOG_JSON) }
         records = storage.loadRecords()
+        customers = storage.loadCustomers()
         buildShell()
         showPage("transfer", remember = false)
         scheduleCatalogRefresh()
+        scheduleBalanceRefresh()
         syncCatalogFromInternet(force = false, notifyUser = false)
     }
 
@@ -140,7 +156,9 @@ class MainActivity : Activity() {
             setBackgroundColor(C_PANEL)
         }
         nav.addView(navButton("التحويل") { showPage("transfer") }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        nav.addView(navButton("الزبائن") { showPage("customers") }, LinearLayout.LayoutParams(0, dp(48), 1f))
         nav.addView(navButton("السجل") { showPage("history") }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        nav.addView(navButton("الأرصدة") { showPage("balances") }, LinearLayout.LayoutParams(0, dp(48), 1f))
         nav.addView(navButton("الإعدادات") { showPage("settings") }, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(nav)
         setContentView(root)
@@ -170,6 +188,8 @@ class MainActivity : Activity() {
         pageTitle.text = when (page) {
             "history" -> "السجل والأرباح"
             "settings" -> "الإعدادات"
+            "customers" -> "دليل الزبائن"
+            "balances" -> "أرصدة الشرائح"
             else -> "التحويل"
         }
         backButton.isEnabled = navigationStack.isNotEmpty() || page != "transfer"
@@ -178,6 +198,8 @@ class MainActivity : Activity() {
         when (page) {
             "history" -> renderHistory()
             "settings" -> renderSettings()
+            "customers" -> renderCustomers()
+            "balances" -> renderBalances()
             else -> renderTransfer()
         }
     }
