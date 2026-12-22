@@ -565,7 +565,8 @@ class MainActivity : Activity() {
                 val matchesSearch = query.isBlank() ||
                     record.phone.lowercase(Locale.ROOT).contains(query) ||
                     record.operator.displayName.lowercase(Locale.ROOT).contains(query) ||
-                    record.operator.key.lowercase(Locale.ROOT).contains(query)
+                    record.operator.key.lowercase(Locale.ROOT).contains(query) ||
+                    customers.any { it.phone == record.phone && it.name.lowercase(Locale.ROOT).contains(query) }
                 val matchesStart = historyFromDate.isBlank() || date >= historyFromDate
                 val matchesEnd = historyToDate.isBlank() || date <= historyToDate
                 matchesSearch && matchesStart && matchesEnd
@@ -679,7 +680,7 @@ class MainActivity : Activity() {
             val card = cardColumn()
             card.addView(text(title, 17f, C_TEXT, true))
             card.addView(text(
-                snapshot.amount?.let { "الرصيد المستخرج من رد الشبكة: ${formatPlainNumber(it)}" }
+                snapshot.amount?.let { "الرصيد المتبقي حسب رد الشبكة: ${formatPlainNumber(it)}" }
                     ?: "الرصيد الرقمي: لم يُستخرج بعد",
                 15f, C_BLUE, true
             ))
@@ -1589,10 +1590,20 @@ class MainActivity : Activity() {
     private fun exportCsv(exportRecords: List<TransferRecord> = records) {
         val builder = StringBuilder()
         builder.append("\uFEFF")
-        builder.append(listOf("التاريخ", "الرقم", "الشركة", "الوحدات", "التكلفة", "الربح", "السعر النهائي", "الحالة").joinToString(",") { csvEscape(it) }).append('\n')
+        builder.append(listOf("التاريخ الميلادي", "التاريخ الهجري", "الرقم", "اسم الزبون", "الشركة", "الوحدات", "التكلفة", "الربح", "السعر النهائي", "الحالة").joinToString(",") { csvEscape(it) }).append('\n')
         exportRecords.forEach { r ->
-            val values = listOf(r.dateTimeText, r.phone, r.operator.displayName, formatPlainNumber(r.units),
-                formatPlainNumber(r.baseCostSyp), formatPlainNumber(r.profitSyp), formatPlainNumber(r.finalPriceSyp), r.status.title)
+            val values = listOf(
+                r.dateTimeText,
+                hijriDateLabel(Date(r.timestamp)),
+                r.phone,
+                customers.firstOrNull { it.phone == r.phone }?.name.orEmpty(),
+                r.operator.displayName,
+                formatPlainNumber(r.units),
+                formatPlainNumber(r.baseCostSyp),
+                formatPlainNumber(r.profitSyp),
+                formatPlainNumber(r.finalPriceSyp),
+                r.status.title
+            )
             builder.append(values.joinToString(",") { csvEscape(it) }).append('\n')
         }
         pendingCsv = builder.toString()
