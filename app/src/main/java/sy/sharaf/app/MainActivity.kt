@@ -114,6 +114,16 @@ class MainActivity : Activity() {
         syncCatalogFromInternet(force = false, notifyUser = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::storage.isInitialized) {
+            settings = storage.loadSettings()
+            records = storage.loadRecords()
+            customers = storage.loadCustomers()
+            if (currentPage == "balances") showPage("balances", remember = false)
+        }
+    }
+
     private fun buildShell() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
