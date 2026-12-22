@@ -422,7 +422,7 @@ class MainActivity : Activity() {
     private fun calculatePrice(op: OperatorData, denom: Denomination): Triple<Double, Double, Double>? =
         runCatching { computePrice(op, denom, settings) }.getOrNull()
 
-    private fun beginTransfer(code: String, phone: String, op: OperatorData, denom: Denomination, price: Triple<Double, Double, Double>?, simId: String) {
+    private fun beginTransfer(code: String, phone: String, op: OperatorData, denom: Denomination, price: Triple<Double, Double, Double>?, simId: String, note: String = "") {
         val direct = Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
         val action: () -> Unit = {
             runCatching {
@@ -434,7 +434,7 @@ class MainActivity : Activity() {
                     id = now, timestamp = now, dateTimeText = stamp, phone = phone,
                     operator = op.type, units = denom.units,
                     baseCostSyp = price?.first ?: 0.0, profitSyp = price?.second ?: 0.0,
-                    finalPriceSyp = price?.third ?: 0.0, status = TransferStatus.PENDING
+                    finalPriceSyp = price?.third ?: 0.0, status = TransferStatus.PENDING, note = note
                 )) + records
                 storage.saveRecords(records)
                 toast("تم فتح كود USSD؛ العملية بانتظار تأكيدك في السجل")
@@ -1524,7 +1524,7 @@ class MainActivity : Activity() {
     private fun exportCsv(exportRecords: List<TransferRecord> = records) {
         val builder = StringBuilder()
         builder.append("\uFEFF")
-        builder.append(listOf("التاريخ الميلادي", "التاريخ الهجري", "الرقم", "اسم الزبون", "الشركة", "الوحدات", "التكلفة", "الربح", "السعر النهائي", "الحالة").joinToString(",") { csvEscape(it) }).append('\n')
+        builder.append(listOf("التاريخ الميلادي", "التاريخ الهجري", "الرقم", "اسم الزبون", "الشركة", "الوحدات", "التكلفة", "الربح", "السعر النهائي", "الحالة", "ملاحظات").joinToString(",") { csvEscape(it) }).append('\n')
         exportRecords.forEach { r ->
             val values = listOf(
                 r.dateTimeText,
@@ -1536,7 +1536,8 @@ class MainActivity : Activity() {
                 formatPlainNumber(r.baseCostSyp),
                 formatPlainNumber(r.profitSyp),
                 formatPlainNumber(r.finalPriceSyp),
-                r.status.title
+                r.status.title,
+                r.note
             )
             builder.append(values.joinToString(",") { csvEscape(it) }).append('\n')
         }
