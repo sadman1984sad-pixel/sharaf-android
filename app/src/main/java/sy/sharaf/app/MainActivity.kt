@@ -236,10 +236,15 @@ class MainActivity : Activity() {
         pageBody.addView(card)
 
         pageBody.addView(label("رقم الهاتف"))
+        pageBody.addView(button("اختيار زبون من دليل الزبائن") {
+            showPage("customers")
+        }, matchWrap())
         val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
             setTextDirectionCompat(this, false)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
         }
+        pendingTransferPhone = ""
         pageBody.addView(phoneInput, matchWrap())
 
         pageBody.addView(label("الشركة"))
