@@ -34,11 +34,26 @@ class ModelsTest {
         assertEquals(105.0, result.third, 0.0001)
     }
 
-    @Test fun fixedProfitIsAppliedToBaseCost() {
-        val settings = AppSettings(profitType = "FIXED", profitValue = 7.0, roundingStep = 0)
-        val result = computePrice(syriatel, Denomination(100.0, 100.0), settings)
-        assertEquals(7.0, result.second, 0.0001)
-        assertEquals(107.0, result.third, 0.0001)
+    @Test fun carrierSpecificSellerPercentagesAreAppliedIndependently() {
+        val mtn = OperatorData(OperatorType.MTN, "MTN", listOf("094"), "USD", listOf(Denomination(100.0, 1.0)))
+        val settings = AppSettings(
+            usdRate = 100.0,
+            mtnProfitPercent = 12.0,
+            syriatelProfitPercent = 3.0,
+            roundingStep = 0
+        )
+        val mtnPrice = computePrice(mtn, Denomination(100.0, 1.0), settings)
+        val syriatelPrice = computePrice(syriatel, Denomination(100.0, 100.0), settings)
+        assertEquals(12.0, mtnPrice.second, 0.0001)
+        assertEquals(112.0, mtnPrice.third, 0.0001)
+        assertEquals(3.0, syriatelPrice.second, 0.0001)
+        assertEquals(103.0, syriatelPrice.third, 0.0001)
+    }
+
+    @Test fun legacyGlobalPercentageSeedsBothCarrierMargins() {
+        val settings = AppSettings(profitType = "PERCENT", profitValue = 8.0)
+        assertEquals(8.0, settings.profitPercentFor("mtn"), 0.0001)
+        assertEquals(8.0, settings.profitPercentFor("syriatel"), 0.0001)
     }
 
     @Test fun refusesMtnPriceWithoutUserSuppliedExchangeRate() {
