@@ -131,6 +131,22 @@ class ModelsTest {
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
+    @Test fun customerDirectoryNormalizesAndDeduplicatesByPhone() {
+        val customers = addOrUpdateCustomer(
+            addOrUpdateCustomer(emptyList(), "أحمد", "٠٩٤١٢٣٤٥٦٧"),
+            "أحمد محمد", "+963 94 123 4567"
+        )
+        assertEquals(1, customers.size)
+        assertEquals("أحمد محمد", customers.single().name)
+        assertEquals("0941234567", customers.single().phone)
+        assertEquals(customers, deserializeCustomers(serializeCustomers(customers)))
+    }
+
+    @Test fun balanceParserReadsArabicAndWesternDigits() {
+        assertEquals(1250.5, parseBalanceAmount("رصيدك الحالي: ١٢٥٠٫٥ ليرة"), 0.0001)
+        assertEquals(52.75, parseBalanceAmount("Balance: 52.75 SYP"), 0.0001)
+    }
+
     @Test fun csvEscapingDoublesQuotes() {
         assertEquals("\"a,\"\"b\"\"\"", csvEscape("a,\"b\""))
     }
