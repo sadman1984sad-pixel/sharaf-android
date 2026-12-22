@@ -216,6 +216,44 @@ fun computePrice(
     return Triple(base.toDouble(), netProfit.toDouble(), finalPrice.toDouble())
 }
 
+data class UssdTemplateSanitization(
+    val template: String,
+    val replacedPlaceholders: List<String> = emptyList(),
+    val ambiguous: Boolean = false
+)
+
+/**
+ * Moves literal credentials out of an editable USSD template and back into
+ * their encrypted credential fields. Duplicate values are rejected because
+ * their intended placeholder cannot be inferred safely.
+ */
+fun sanitizeUssdTemplateSecrets(
+    template: String,
+    pin: String,
+    binCode: String,
+    distributorCode: String,
+    distributorPassword: String
+): UssdTemplateSanitization {
+    val secrets = listOf(
+        "{PIN}" to pin.trim(),
+        "{BIN}" to binCode.trim(),
+        "{DISTRIBUTOR}" to distributorCode.trim(),
+        "{PASSWORD}" to distributorPassword.trim()
+    ).filter { (placeholder, value) -> value.length >= 3 && template.contains(value) }
+    val duplicateValues = secrets.groupBy { it.second }.filterValues { it.size > 1 }
+    if (duplicateValues.isNotEmpty()) return UssdTemplateSanitization(template, ambiguous = true)
+
+    var sanitized = template
+    val replaced = mutableListOf<String>()
+    secrets.sortedByDescending { it.second.length }.forEach { (placeholder, value) ->
+        if (sanitized.contains(value)) {
+            sanitized = sanitized.replace(value, placeholder)
+            replaced.add(placeholder)
+        }
+    }
+    return UssdTemplateSanitization(sanitized, replaced)
+}
+
 fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: String, binCode: String = "", distributorCode: String = "", distributorPassword: String = ""): String {
     if (template.isBlank()) return ""
     return template.replace("{PHONE}", phone)
