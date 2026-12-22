@@ -40,13 +40,22 @@ data class OperatorData(
     val ussdTemplate: String = ""
 )
 
+data class OperatorCredentials(
+    val pin: String = "",
+    val binCode: String = "",
+    val distributorCode: String = "",
+    val distributorPassword: String = ""
+)
+
 data class AppSettings(
     val syriatelTemplate: String = "",
     val mtnTemplate: String = "",
+    // Legacy shared fields retained only to migrate existing installations safely.
     val pin: String = "",
     val binCode: String = "",
     val distributorCode: String = "",
     val distributorPassword: String = "",
+    val operatorCredentials: Map<String, OperatorCredentials> = emptyMap(),
     // Zero means the user has not supplied a verified exchange rate yet.
     val usdRate: Double = 0.0,
     val profitType: String = "PERCENT",
@@ -55,6 +64,13 @@ data class AppSettings(
     val syriatelSimId: String = "",
     val mtnSimId: String = ""
 )
+
+fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
+    operatorCredentials[operatorKey] ?: if (operatorCredentials.isEmpty()) {
+        OperatorCredentials(pin, binCode, distributorCode, distributorPassword)
+    } else {
+        OperatorCredentials()
+    }
 
 data class TransferRecord(
     val id: Long,
@@ -133,6 +149,13 @@ fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: St
         .replace("{DISTRIBUTOR}", distributorCode)
         .replace("{PASSWORD}", distributorPassword)
         .trim()
+}
+
+fun updateOperatorTemplate(jsonText: String, operatorKey: String, template: String): String {
+    val root = JSONObject(jsonText)
+    val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
+    operator.put("ussd_template", template.trim())
+    return root.toString(2)
 }
 
 fun validateCatalog(jsonText: String): Map<OperatorType, OperatorData> {
