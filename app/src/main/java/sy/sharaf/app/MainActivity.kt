@@ -1072,13 +1072,13 @@ class MainActivity : Activity() {
 
     private fun promptSyriatelPinChange() {
         val credentials = settings.credentialsFor(OperatorType.SYRIATEL.key)
-        val pinOne = SafeEditText(this).apply {
+        val pinOne = EditText(this).apply {
             hint = "الرمز السري الجديد"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(C_PANEL, 10)
         }
-        val pinTwo = SafeEditText(this).apply {
+        val pinTwo = EditText(this).apply {
             hint = "أعد كتابة الرمز السري الجديد"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
