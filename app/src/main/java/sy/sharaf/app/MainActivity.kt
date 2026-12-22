@@ -157,6 +157,15 @@ class MainActivity : Activity() {
 
     private fun showPage(page: String, remember: Boolean = true) {
         if (remember && currentPage.isNotBlank() && currentPage != page) rememberNavigationState()
+        if (page == "transfer") {
+            val persistedCatalog = storage.loadCatalogJson()
+            if (persistedCatalog != catalogJson) {
+                runCatching { validateCatalog(persistedCatalog) }.onSuccess {
+                    catalogJson = persistedCatalog
+                    operators = it
+                }
+            }
+        }
         currentPage = page
         pageTitle.text = when (page) {
             "history" -> "السجل والأرباح"
