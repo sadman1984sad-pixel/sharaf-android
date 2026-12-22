@@ -666,6 +666,120 @@ class MainActivity : Activity() {
         showPage("history")
     }
 
+    private fun renderCustomers() {
+        pageBody.addView(text("دليل الزبائن الدائم", 19f, C_TEXT, true))
+        pageBody.addView(text("اختر اسم الزبون لتعبئة رقم هاتفه مباشرة في صفحة التحويل.", 12f, C_MUTED, false))
+        val search = edit("ابحث باسم الزبون أو رقم الهاتف", false, InputType.TYPE_CLASS_TEXT)
+        pageBody.addView(search, matchWrap())
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(button("إضافة يدوية") { showCustomerDialog() },
+            LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(4) })
+        actions.addView(button("من جهات الاتصال") {
+            runCatching {
+                val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                startActivityForResult(intent, REQ_PICK_CONTACT)
+            }.onFailure { toast("تعذر فتح جهات الاتصال: ${it.message ?: "خطأ"}") }
+        }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(4) })
+        pageBody.addView(actions)
+        pageBody.addView(text("عدد الزبائن المحفوظين: ${customers.size}", 12f, C_BLUE, true))
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageBody.addView(list, matchWrap())
+
+        fun renderList(queryRaw: String) {
+            val query = queryRaw.trim().lowercase(Locale.ROOT)
+            val filtered = customers.filter {
+                query.isBlank() || it.name.lowercase(Locale.ROOT).contains(query) || it.phone.contains(query)
+            }.sortedBy { it.name.lowercase(Locale.ROOT) }
+            list.removeAllViews()
+            if (filtered.isEmpty()) {
+                list.addView(text(if (customers.isEmpty()) "لا يوجد زبائن بعد. أضف زبوناً يدوياً أو من جهات الاتصال." else "لا توجد أسماء تطابق البحث.", 14f, C_MUTED, false))
+            }
+            filtered.forEach { customer ->
+                val card = cardColumn()
+                card.addView(text(customer.name, 17f, C_TEXT, true))
+                card.addView(text(customer.phone, 13f, C_MUTED, false))
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                row.addView(button("اختيار للتحويل") {
+                    pendingTransferPhone = customer.phone
+                    showPage("transfer")
+                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(3) })
+                row.addView(button("تعديل") { showCustomerDialog(customer) },
+                    LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+                row.addView(button("حذف") {
+                    AlertDialog.Builder(this).setMessage("حذف الزبون ${customer.name} من الدليل؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف") { _, _ ->
+                            customers = customers.filterNot { it.phone == customer.phone }
+                            storage.saveCustomers(customers)
+                            renderCustomers()
+                        }.show()
+                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3) })
+                card.addView(row)
+                list.addView(card)
+            }
+        }
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderList(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        renderList("")
+    }
+
+    private fun showCustomerDialog(existing: Customer? = null) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val name = edit("اسم الزبون", false, InputType.TYPE_CLASS_TEXT).apply { setText(existing?.name.orEmpty()) }
+        val phone = edit("رقم الهاتف السوري", false, InputType.TYPE_CLASS_PHONE).apply { setText(existing?.phone.orEmpty()) }
+        content.addView(label("اسم الزبون"))
+        content.addView(name, matchWrap())
+        content.addView(label("رقم الهاتف"))
+        content.addView(phone, matchWrap())
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "إضافة زبون" else "تعديل بيانات الزبون")
+            .setView(content)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("حفظ") { _, _ ->
+                runCatching {
+                    customers = addOrUpdateCustomer(customers, name.text.toString(), phone.text.toString())
+                    check(storage.saveCustomers(customers)) { "تعذر حفظ دليل الزبائن" }
+                }.onSuccess {
+                    toast("تم حفظ بيانات الزبون")
+                    showPage("customers")
+                }.onFailure { toast(it.message ?: "تعذر حفظ الزبون") }
+            }
+            .show()
+    }
+
+    private fun savePickedContact(data: Intent?) {
+        val uri = data?.data ?: return
+        runCatching {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val cursor = contentResolver.query(uri, projection, null, null, null)
+                ?: error("تعذر قراءة جهة الاتصال")
+            cursor.use {
+                if (!it.moveToFirst()) error("لم يتم العثور على رقم الهاتف")
+                val name = it.getString(0).orEmpty()
+                val phone = it.getString(1).orEmpty()
+                customers = addOrUpdateCustomer(customers, name, phone)
+                check(storage.saveCustomers(customers)) { "تعذر حفظ جهة الاتصال" }
+            }
+        }.onSuccess {
+            toast("تمت إضافة الزبون إلى دليل شرف")
+            showPage("customers")
+        }.onFailure { toast(it.message ?: "تعذر استيراد جهة الاتصال") }
+    }
+
     private fun renderSettings() {
         pageBody.addView(text("إعدادات شرف", 19f, C_TEXT, true))
         pageBody.addView(text("كل شركة لها بيانات اتصال مستقلة. اختر تبويب الشركة التي تريد تعديلها.", 12f, C_MUTED, false))
@@ -1323,7 +1437,9 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_CREATE_CSV && resultCode == RESULT_OK && data?.data != null) {
+        if (requestCode == REQ_PICK_CONTACT && resultCode == RESULT_OK) {
+            savePickedContact(data)
+        } else if (requestCode == REQ_CREATE_CSV && resultCode == RESULT_OK && data?.data != null) {
             runCatching {
                 contentResolver.openOutputStream(data.data!!)?.use { out -> OutputStreamWriter(out, Charsets.UTF_8).use { it.write(pendingCsv) } }
                     ?: error("تعذر فتح الملف")
