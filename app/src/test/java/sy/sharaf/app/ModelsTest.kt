@@ -116,8 +116,19 @@ class ModelsTest {
         val local = """{"operators":{"mtn":{"name":"MTN","prefixes":["094"],"price_currency":"USD","denominations":[{"units":10,"price":1}]},"custom":{"name":"Custom","prefixes":["097"],"price_currency":"SYP_NEW","denominations":[{"units":5,"price":4}]}}}"""
         val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":12,"price":2}]}}}"""
         val merged = validateCatalog(mergeRemoteDenominations(local, remote))
-        assertEquals(listOf(12.0), merged.values.first { it.type.key == "mtn" }.denominations.map { it.units })
+        assertEquals(listOf(10.0, 12.0), merged.values.first { it.type.key == "mtn" }.denominations.map { it.units })
         assertEquals("custom", merged.values.first { it.name == "Custom" }.type.key)
+    }
+
+    @Test fun remoteCatalogRefreshPreservesUserEditedPricesAndLocalDenominations() {
+        val local = """{"operators":{"mtn":{"name":"MTN","prefixes":["094"],"price_currency":"USD","denominations":[{"units":10,"price":0.80},{"units":11,"price":0.90}]}}}"""
+        val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":10,"price":0.50},{"units":12,"price":0.60}]}}}"""
+
+        val mtn = validateCatalog(mergeRemoteDenominations(local, remote)).values.first { it.type.key == "mtn" }
+        assertEquals(listOf(10.0, 11.0, 12.0), mtn.denominations.map { it.units })
+        assertEquals(0.80, mtn.denominations.first { it.units == 10.0 }.price, 0.0001)
+        assertEquals(0.90, mtn.denominations.first { it.units == 11.0 }.price, 0.0001)
+        assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
     @Test fun csvEscapingDoublesQuotes() {
