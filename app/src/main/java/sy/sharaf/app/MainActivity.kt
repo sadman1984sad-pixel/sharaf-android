@@ -240,6 +240,16 @@ class MainActivity : Activity() {
         pendingTransferPhone = ""
         pageBody.addView(phoneInput, matchWrap())
 
+        val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 12f, C_MUTED, false)
+        pageBody.addView(customerMatchText, matchWrap())
+        val addCustomerForPhone = button("إضافة اسم لهذا الرقم") {
+            val phone = cleanSyrianPhone(phoneInput.text.toString())
+            if (isValidSyrianMobile(phone)) showCustomerDialog(phonePrefill = phone)
+            else toast("أدخل رقم هاتف سوري صحيحاً أولاً")
+        }
+        addCustomerForPhone.visibility = View.GONE
+        pageBody.addView(addCustomerForPhone, matchWrap())
+
         pageBody.addView(label("الشركة"))
         val opEntries = operators.values.toList()
         val opSpinner = spinner(opEntries.map { it.name })
@@ -382,18 +392,48 @@ class MainActivity : Activity() {
                 refreshPreview()
             }
         }
+        fun refreshCustomerMatch(rawPhone: String) {
+            val phone = cleanSyrianPhone(rawPhone)
+            val customer = customers.firstOrNull { cleanSyrianPhone(it.phone) == phone && phone.isNotBlank() }
+            when {
+                phone.isBlank() -> {
+                    customerMatchText.text = "سيظهر اسم الزبون المحفوظ عند إدخال الرقم"
+                    customerMatchText.setTextColor(C_MUTED)
+                    addCustomerForPhone.visibility = View.GONE
+                }
+                customer != null -> {
+                    customerMatchText.text = "الزبون: ${customer.name}"
+                    customerMatchText.setTextColor(C_BLUE)
+                    addCustomerForPhone.visibility = View.GONE
+                }
+                isValidSyrianMobile(phone) -> {
+                    customerMatchText.text = "هذا الرقم غير محفوظ في دليل الزبائن"
+                    customerMatchText.setTextColor(C_MUTED)
+                    addCustomerForPhone.visibility = View.VISIBLE
+                }
+                else -> {
+                    customerMatchText.text = "أكمل إدخال رقم الهاتف السوري"
+                    customerMatchText.setTextColor(C_MUTED)
+                    addCustomerForPhone.visibility = View.GONE
+                }
+            }
+        }
+
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val found = detectOperator(cleanSyrianPhone(s.toString()), operators)
+                val phone = cleanSyrianPhone(s.toString())
+                val found = detectOperator(phone, operators)
                 if (found != null) {
                     val idx = opEntries.indexOfFirst { it.type == found }
                     if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
                 }
+                refreshCustomerMatch(phone)
                 refreshPreview()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+        refreshCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
     }
 
@@ -777,29 +817,51 @@ class MainActivity : Activity() {
         renderList("")
     }
 
-    private fun showCustomerDialog(existing: Customer? = null) {
+    private fun showCustomerDialog(existing: Customer? = null, phonePrefill: String = "") {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
         }
-        val name = edit("اسم الزبون", false, InputType.TYPE_CLASS_TEXT).apply { setText(existing?.name.orEmpty()) }
-        val phone = edit("رقم الهاتف السوري", false, InputType.TYPE_CLASS_PHONE).apply { setText(existing?.phone.orEmpty()) }
+        val name = edit("اسم الزبون", false, InputType.TYPE_CLASS_TEXT).apply {
+            setText(existing?.name.orEmpty())
+        }
+        val fixedPhone = cleanSyrianPhone(phonePrefill)
+        val phone = if (existing != null || fixedPhone.isBlank()) {
+            edit("رقم الهاتف السوري", false, InputType.TYPE_CLASS_PHONE).apply {
+                setText(existing?.phone.orEmpty())
+                setTextDirectionCompat(this, false)
+                keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹+")
+            }
+        } else null
+
         content.addView(label("اسم الزبون"))
         content.addView(name, matchWrap())
-        content.addView(label("رقم الهاتف"))
-        content.addView(phone, matchWrap())
+        content.addView(label("رقم الهاتف السوري"))
+        if (phone != null) {
+            content.addView(phone, matchWrap())
+        } else {
+            content.addView(text(fixedPhone, 17f, C_BLUE, true), matchWrap())
+            content.addView(text("تم أخذ الرقم من صفحة التحويل، ولا حاجة لإدخاله مرة أخرى.", 11f, C_MUTED, false))
+        }
         AlertDialog.Builder(this)
             .setTitle(if (existing == null) "إضافة زبون" else "تعديل بيانات الزبون")
             .setView(content)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
                 runCatching {
-                    val existingBase = if (existing == null) customers else customers.filterNot { it.phone == existing.phone }
-                    customers = addOrUpdateCustomer(existingBase, name.text.toString(), phone.text.toString())
+                    val phoneValue = phone?.text?.toString().orEmpty().ifBlank { fixedPhone }
+                    val existingBase = if (existing == null) customers else customers.filterNot {
+                        cleanSyrianPhone(it.phone) == cleanSyrianPhone(existing.phone)
+                    }
+                    customers = addOrUpdateCustomer(existingBase, name.text.toString(), phoneValue)
                     check(storage.saveCustomers(customers)) { "تعذر حفظ دليل الزبائن" }
                 }.onSuccess {
                     toast("تم حفظ بيانات الزبون")
-                    showPage("customers")
+                    if (currentPage == "transfer") {
+                        showPage("transfer")
+                    } else {
+                        showPage("customers")
+                    }
                 }.onFailure { toast(it.message ?: "تعذر حفظ الزبون") }
             }
             .show()
