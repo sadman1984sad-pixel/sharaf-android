@@ -30,6 +30,10 @@ class LocalStorage(context: Context) {
                     "bin" -> current.copy(binCode = allSecrets[secretKey].orEmpty())
                     "distributor" -> current.copy(distributorCode = allSecrets[secretKey].orEmpty())
                     "password" -> current.copy(distributorPassword = allSecrets[secretKey].orEmpty())
+                    "serviceB" -> current.copy(serviceB = allSecrets[secretKey].orEmpty())
+                    "serviceC" -> current.copy(serviceC = allSecrets[secretKey].orEmpty())
+                    "serviceD" -> current.copy(serviceD = allSecrets[secretKey].orEmpty())
+                    "serviceE" -> current.copy(serviceE = allSecrets[secretKey].orEmpty())
                     else -> current
                 }
             }
@@ -81,14 +85,22 @@ class LocalStorage(context: Context) {
             secrets["operator.$safeKey.bin"] = credentials.binCode
             secrets["operator.$safeKey.distributor"] = credentials.distributorCode
             secrets["operator.$safeKey.password"] = credentials.distributorPassword
+            secrets["operator.$safeKey.serviceB"] = credentials.serviceB
+            secrets["operator.$safeKey.serviceC"] = credentials.serviceC
+            secrets["operator.$safeKey.serviceD"] = credentials.serviceD
+            secrets["operator.$safeKey.serviceE"] = credentials.serviceE
         }
         val secretSaved = secureSecrets.write(secrets)
         return generalSaved && secretSaved
     }
 
     fun loadCatalogJson(): String = prefs.getString("catalog_json", null) ?: DEFAULT_CATALOG_JSON
-    fun saveCatalogJson(json: String) { prefs.edit().putString("catalog_json", json).apply() }
-    fun resetCatalogJson() { prefs.edit().remove("catalog_json").apply() }
+    fun saveCatalogJson(json: String): Boolean = prefs.edit().putString("catalog_json", json).commit()
+    fun resetCatalogJson() { prefs.edit().remove("catalog_json").commit() }
+    fun loadCatalogLastCheck(): Long = prefs.getLong("catalog_last_check", 0L)
+    fun saveCatalogLastCheck(timestamp: Long) { prefs.edit().putLong("catalog_last_check", timestamp).commit() }
+    fun loadCatalogLastUpdate(): Long = prefs.getLong("catalog_last_update", 0L)
+    fun saveCatalogLastUpdate(timestamp: Long) { prefs.edit().putLong("catalog_last_update", timestamp).commit() }
     fun loadRecords(): List<TransferRecord> = deserializeRecords(prefs.getString("transfer_records", "") ?: "")
     fun saveRecords(records: List<TransferRecord>) {
         prefs.edit().putString("transfer_records", serializeRecords(records)).apply()
