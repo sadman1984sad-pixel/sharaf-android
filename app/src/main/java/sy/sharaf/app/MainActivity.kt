@@ -691,6 +691,10 @@ class MainActivity : Activity() {
                 }
             }
             selectedOtherOperatorKey = customOperators.getOrNull(selector.selectedItemPosition)?.type?.key.orEmpty()
+            pageBody.addView(button("فتح إعدادات الشركة المحددة") {
+                selectedOtherOperatorKey = customOperators.getOrNull(selector.selectedItemPosition)?.type?.key.orEmpty()
+                if (selectedOtherOperatorKey.isNotBlank()) showPage("settings")
+            })
             selectedOtherOperatorKey.takeIf { it.isNotBlank() }?.let { renderOperatorSettings(it) }
         } else {
             pageBody.addView(text("لم تضف شركات أخرى بعد. يمكنك إضافة شركة من النموذج التالي.", 12f, C_MUTED, false))
