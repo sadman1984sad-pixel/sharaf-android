@@ -78,6 +78,31 @@ class ModelsTest {
         assert(options.first().denominations.size in 1..3)
     }
 
+    @Test fun literalUssdCredentialsAreReplacedWithSecurePlaceholders() {
+        val result = sanitizeUssdTemplateSecrets(
+            "*150*1234*5678*{PHONE}#",
+            pin = "1234",
+            binCode = "5678",
+            distributorCode = "",
+            distributorPassword = ""
+        )
+        assertEquals("*150*{PIN}*{BIN}*{PHONE}#", result.template)
+        assertEquals(listOf("{PIN}", "{BIN}"), result.replacedPlaceholders)
+        assertEquals(false, result.ambiguous)
+    }
+
+    @Test fun identicalSecretValuesAreRejectedAsAmbiguous() {
+        val result = sanitizeUssdTemplateSecrets(
+            "*150*1234*{PHONE}#",
+            pin = "1234",
+            binCode = "1234",
+            distributorCode = "",
+            distributorPassword = ""
+        )
+        assertEquals(true, result.ambiguous)
+        assertEquals("*150*1234*{PHONE}#", result.template)
+    }
+
     @Test fun ussdTemplateCanUseDistributorCredentialsAndBin() {
         val code = buildUssdCode(
             "*1*{PHONE}*{AMOUNT}*{PIN}*{BIN}*{DISTRIBUTOR}*{PASSWORD}#",
