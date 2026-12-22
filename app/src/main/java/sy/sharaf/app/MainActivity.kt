@@ -896,7 +896,7 @@ class MainActivity : Activity() {
             }.onSuccess { updatedCatalog ->
                 if (!persistCatalog(updatedCatalog)) {
                     toast("تعذر حفظ الشركة الجديدة على الجهاز")
-                    return
+                    return@onSuccess
                 }
                 catalogJson = updatedCatalog
                 operators = validateCatalog(catalogJson)
@@ -921,7 +921,7 @@ class MainActivity : Activity() {
             }.onSuccess { updatedCatalog ->
                 if (!persistCatalog(updatedCatalog)) {
                     toast("تعذر حفظ الفئة على الجهاز")
-                    return
+                    return@onSuccess
                 }
                 catalogJson = updatedCatalog
                 operators = validateCatalog(catalogJson)
