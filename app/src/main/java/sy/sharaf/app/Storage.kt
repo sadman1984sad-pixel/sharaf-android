@@ -121,9 +121,13 @@ private class SecureSecretStorage(
 
     fun read(): Map<String, String> {
         val blob = prefs.getString(prefKey, null) ?: return emptyMap()
-        if (Build.VERSION.SDK_INT < 18) return emptyMap()
         return runCatching {
-            val plain = invokeApi18("decrypt", Base64.decode(blob, Base64.NO_WRAP)) as ByteArray
+            val plain = if (LegacySecretCipher.isLegacy(blob)) {
+                LegacySecretCipher.decrypt(context, blob)
+            } else {
+                if (Build.VERSION.SDK_INT < 18) return emptyMap()
+                invokeApi18("decrypt", Base64.decode(blob, Base64.NO_WRAP)) as ByteArray
+            }
             val json = org.json.JSONObject(String(plain, Charsets.UTF_8))
             val values = linkedMapOf<String, String>()
             val keys = json.keys()
@@ -142,11 +146,16 @@ private class SecureSecretStorage(
         if (secrets.values.all { it.isBlank() }) {
             return prefs.edit().remove(prefKey).commit()
         }
-        if (Build.VERSION.SDK_INT < 18) return false
         return runCatching {
             val json = org.json.JSONObject().apply { secrets.forEach { (key, value) -> put(key, value) } }.toString()
-            val encrypted = invokeApi18("encrypt", json.toByteArray(Charsets.UTF_8)) as ByteArray
-            prefs.edit().putString(prefKey, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit()
+            val plaintext = json.toByteArray(Charsets.UTF_8)
+            val stored = if (Build.VERSION.SDK_INT < 18) {
+                LegacySecretCipher.encrypt(context, plaintext)
+            } else {
+                val encrypted = invokeApi18("encrypt", plaintext) as ByteArray
+                Base64.encodeToString(encrypted, Base64.NO_WRAP)
+            }
+            prefs.edit().putString(prefKey, stored).commit()
         }.getOrDefault(false)
     }
 
