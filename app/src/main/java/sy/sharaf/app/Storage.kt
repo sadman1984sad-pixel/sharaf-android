@@ -142,14 +142,20 @@ private class SecureSecretStorage(
     private val macSize = 32
 
     fun read(): Map<String, String> {
+        // Once the user has explicitly selected the encrypted app-private fallback,
+        // prefer that store so a stale/unreadable Keystore blob cannot shadow new values.
+        if (prefs.getBoolean(legacyConsentKey, false)) {
+            val fallback = readLegacy()
+            if (fallback.isNotEmpty()) return fallback
+        }
         val blob = prefs.getString(prefKey, null)
         if (Build.VERSION.SDK_INT < 18 || blob == null) return readLegacy()
         return runCatching {
             val plain = invokeApi18("decrypt", Base64.decode(blob, Base64.NO_WRAP)) as ByteArray
             decodeSecrets(plain)
         }.getOrElse {
-            // Keep the encrypted blob for diagnosis/recovery instead of deleting it on a transient Keystore error.
-            emptyMap()
+            // Preserve the Keystore blob for recovery, but still try the consented fallback.
+            readLegacy()
         }
     }
 
@@ -230,9 +236,11 @@ private class SecureSecretStorage(
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(hmacKey, "HmacSHA256"))
         val tag = mac.doFinal(authenticated)
-        prefs.edit()
+        val saved = prefs.edit()
             .putString(legacyPrefKey, Base64.encodeToString(authenticated + tag, Base64.NO_WRAP))
+            .remove(prefKey)
             .commit()
+        saved
     }.getOrDefault(false)
 
     private fun decodeSecrets(plain: ByteArray): Map<String, String> {
