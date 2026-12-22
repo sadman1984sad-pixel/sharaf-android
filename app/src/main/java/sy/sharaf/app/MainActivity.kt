@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
+import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
@@ -1108,12 +1109,26 @@ class MainActivity : Activity() {
         return field
     }
 
-    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = EditText(this).apply {
+    private class SafePasteEditText(context: Context) : EditText(context) {
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        return try {
+            super.onTextContextMenuItem(id)
+        } catch (_: RuntimeException) {
+            // Some older Samsung clipboard implementations throw while handling pasted text.
+            false
+        } catch (_: LinkageError) {
+            false
+        }
+    }
+}
+
+private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = SafePasteEditText(this).apply {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
         textSize = 15f
         this.inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType
+        filters = arrayOf(InputFilter.LengthFilter(if (secret) 128 else 512))
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(C_PANEL, 10)
         setRtlCompat(this, false)
