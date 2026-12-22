@@ -93,6 +93,27 @@ class ModelsTest {
         assertEquals("*2*{PHONE}*{AMOUNT}#", parsed.values.first().ussdTemplate)
     }
 
+    @Test fun syriatelDealerShortcutsMatchProvidedTemplates() {
+        val credentials = OperatorCredentials(serviceB = "BVAL", serviceC = "CVAL", serviceD = "DVAL", serviceE = "EVAL")
+        assertEquals("*150*1*CVAL*1*EVAL*DVAL*DVAL#", buildSyriatelServiceCode("credit", credentials))
+        assertEquals("*150*2*BVAL*CVAL*1#", buildSyriatelServiceCode("balance", credentials))
+        assertEquals("*150*4*BVAL*CVAL*1234*1234#", buildSyriatelServiceCode("change_pin", credentials, "1234"))
+    }
+
+    @Test fun syriatelShortcutsRequireConfiguredPlaceholders() {
+        assertThrows(IllegalArgumentException::class.java) {
+            buildSyriatelServiceCode("balance", OperatorCredentials(serviceB = "BVAL"))
+        }
+    }
+
+    @Test fun remoteDenominationMergeKeepsCustomOperators() {
+        val local = """{"operators":{"mtn":{"name":"MTN","prefixes":["094"],"price_currency":"USD","denominations":[{"units":10,"price":1}]},"custom":{"name":"Custom","prefixes":["097"],"price_currency":"SYP_NEW","denominations":[{"units":5,"price":4}]}}}"""
+        val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":12,"price":2}]}}}"""
+        val merged = validateCatalog(mergeRemoteDenominations(local, remote))
+        assertEquals(listOf(12.0), merged.values.first { it.type.key == "mtn" }.denominations.map { it.units })
+        assertEquals("custom", merged.values.first { it.name == "Custom" }.type.key)
+    }
+
     @Test fun csvEscapingDoublesQuotes() {
         assertEquals("\"a,\"\"b\"\"\"", csvEscape("a,\"b\""))
     }
