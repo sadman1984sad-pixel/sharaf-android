@@ -629,119 +629,187 @@ class MainActivity : Activity() {
             pageBody.addView(text("لم يتم العثور على الشركة في قائمة الشركات.", 14f, C_MUTED, false))
             return
         }
-        val displayName = operator.name
-        pageBody.addView(text("إعدادات $displayName", 17f, C_TEXT, true))
-        pageBody.addView(text("هذه البيانات محفوظة لهذه الشركة فقط ولا تُستخدم مع الشركات الأخرى.", 12f, C_MUTED, false))
 
+        val displayName = operator.name
+        val isMtn = operatorKey == OperatorType.MTN.key
+        val isSyriatel = operatorKey == OperatorType.SYRIATEL.key
+        val isBuiltInCarrier = isMtn || isSyriatel
         val currentCredentials = settings.credentialsFor(operatorKey)
+
+        pageBody.addView(text("إعدادات $displayName", 18f, C_TEXT, true))
+        pageBody.addView(text(
+            if (isBuiltInCarrier) "أدخل بيانات الشريحة مرة واحدة. يحتفظ شرف بإعدادات كل شركة بشكل مستقل."
+            else "بيانات هذه الشركة مستقلة عن بقية الشركات.",
+            12f, C_MUTED, false
+        ))
+
+        fun addField(target: LinearLayout, hint: String, value: String, secret: Boolean): EditText {
+            target.addView(label(hint))
+            val field = edit(hint, secret, InputType.TYPE_CLASS_TEXT)
+            field.setText(value)
+            target.addView(field, matchWrap())
+            return field
+        }
+
+        val advanced = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
         val templateValue = when (operatorKey) {
             OperatorType.SYRIATEL.key -> settings.syriatelTemplate
             OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> operator.ussdTemplate
         }
-        val template = settingField("قالب كود التحويل الكامل (USSD)", templateValue, false,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        pageBody.addView(text(
-            if (operatorKey == OperatorType.MTN.key) "القالب الافتراضي: *150*{PIN}*{PHONE}*{AMOUNT}# — يملأ شرف الرقم السري ورقم الزبون وفئة التحويل من بياناتك."
-            else if (operatorKey == OperatorType.SYRIATEL.key) "اترك القالب فارغاً لاستخدام خدمة إهداء الرصيد *1233#، أو أدخل قالب الموزع الخاص بك."
-            else "يمكنك لصق قالب الشركة الكامل. استخدم المتغيرات كما هي ليضع التطبيق بيانات التحويل تلقائياً:",
-            11f, C_MUTED, false))
-        pageBody.addView(text("{PHONE} رقم المستلم   •   {AMOUNT} الفئة   •   {PIN} الرقم السري", 11f, C_BLUE, false))
-        pageBody.addView(text("{BIN}   •   {DISTRIBUTOR} رمز الموزع   •   {PASSWORD} كلمة مروره", 11f, C_BLUE, false))
+        val template = addField(
+            advanced,
+            "قالب كود التحويل (USSD) — قابل للتعديل",
+            templateValue,
+            false
+        )
+        advanced.addView(text(
+            "المتغيرات: {PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} الرمز الثاني • {DISTRIBUTOR} رمز الموزع • {PASSWORD} كلمة المرور.",
+            11f, C_MUTED, false
+        ))
 
-        val pin = settingField("PIN — الرقم السري", currentCredentials.pin, true, InputType.TYPE_CLASS_TEXT)
-        val bin = settingField("BIN — رقم/رمز تعريف الحساب حسب نظام الشركة", currentCredentials.binCode, true, InputType.TYPE_CLASS_TEXT)
-        val distributor = settingField("Distributor Code — رمز الموزع", currentCredentials.distributorCode, true, InputType.TYPE_CLASS_TEXT)
-        val password = settingField("Distributor Password — كلمة مرور الموزع", currentCredentials.distributorPassword, true, InputType.TYPE_CLASS_TEXT)
-        val serviceB = if (operatorKey == OperatorType.SYRIATEL.key)
-            settingField("قيمة B في أكواد سيريتل", currentCredentials.serviceB, true, InputType.TYPE_CLASS_TEXT) else null
-        val serviceC = if (operatorKey == OperatorType.SYRIATEL.key)
-            settingField("قيمة C في أكواد سيريتل", currentCredentials.serviceC, true, InputType.TYPE_CLASS_TEXT) else null
-        val serviceD = if (operatorKey == OperatorType.SYRIATEL.key)
-            settingField("قيمة D في أكواد سيريتل", currentCredentials.serviceD, true, InputType.TYPE_CLASS_TEXT) else null
-        val serviceE = if (operatorKey == OperatorType.SYRIATEL.key)
-            settingField("قيمة E في أكواد سيريتل", currentCredentials.serviceE, true, InputType.TYPE_CLASS_TEXT) else null
-        if (operatorKey == OperatorType.SYRIATEL.key) {
-            pageBody.addView(text("أدخل القيم التي تقابل الحروف كما زودتك بها الشركة. لن يخمّن التطبيق معنى أي حرف.", 11f, C_MUTED, false))
+        val pin: EditText
+        val bin: EditText
+        val distributor: EditText
+        val password: EditText
+        val serviceB: EditText?
+        val serviceC: EditText?
+        val serviceD: EditText?
+        val serviceE: EditText?
+
+        if (isMtn) {
+            // The two primary fields follow the reference screen: secret code and PIN.
+            pin = addField(pageBody, "الرمز السري للشريحة", currentCredentials.pin, true)
+            bin = addField(pageBody, "رمز PIN", currentCredentials.binCode, true)
+            distributor = addField(advanced, "رمز الموزع (اختياري)", currentCredentials.distributorCode, true)
+            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
+            serviceB = null; serviceC = null; serviceD = null; serviceE = null
+        } else if (isSyriatel) {
+            // The two primary fields follow the Syriatel reference screen.
+            pin = addField(pageBody, "الرمز السري للشريحة", currentCredentials.pin, true)
+            distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
+            bin = addField(advanced, "BIN إضافي (اختياري)", currentCredentials.binCode, true)
+            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
+            advanced.addView(text(
+                "أكواد خدمات سيريتل الإضافية. تبقى منفصلة عن حقلي الشريحة الأساسيين حتى لا تتغير الأكواد السابقة.",
+                11f, C_MUTED, false
+            ))
+            serviceB = addField(advanced, "قيمة B", currentCredentials.serviceB, true)
+            serviceC = addField(advanced, "قيمة C", currentCredentials.serviceC, true)
+            serviceD = addField(advanced, "قيمة D", currentCredentials.serviceD, true)
+            serviceE = addField(advanced, "قيمة E", currentCredentials.serviceE, true)
+        } else {
+            // Custom operators keep their full credential set.
+            template.visibility = View.VISIBLE
+            pageBody.addView(label("قالب كود التحويل الكامل (USSD)"))
+            val visibleTemplate = edit("قالب كود التحويل الكامل (USSD)", false,
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).apply {
+                setText(templateValue)
+            }
+            pageBody.addView(visibleTemplate, matchWrap())
+            pin = addField(pageBody, "PIN — الرمز السري", currentCredentials.pin, true)
+            bin = addField(pageBody, "BIN — رمز تعريف الحساب", currentCredentials.binCode, true)
+            distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
+            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
+            serviceB = null; serviceC = null; serviceD = null; serviceE = null
+            pageBody.addView(text("{PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} • {DISTRIBUTOR} • {PASSWORD}", 11f, C_BLUE, false))
+            pageBody.addView(button("فحص قالب الكود") {
+                val raw = visibleTemplate.text.toString()
+                if (raw.isBlank()) toast("أدخل قالب USSD أولاً") else {
+                    val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
+                    val found = known.filter { raw.contains(it, ignoreCase = true) }
+                    val message = "المتغيرات المعروفة الموجودة: ${if (found.isEmpty()) "لا يوجد" else found.joinToString("، ")}\n\nهذا فحص بنية القالب فقط."
+                    AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
+                        .setPositiveButton("حسناً", null).show()
+                }
+            })
+            // Use the visible template field in the save path for custom operators.
+            template.tag = visibleTemplate
         }
 
-        pageBody.addView(button("فحص قالب الكود") {
-            val raw = template.text.toString()
-            if (raw.isBlank()) {
-                toast("أدخل قالب USSD أولاً")
-            } else {
-                val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
-                val found = known.filter { raw.contains(it, ignoreCase = true) }
-                val unknown = Regex("\\{[^}]+\\}").findAll(raw).map { it.value }.filter { token ->
-                    known.none { it.equals(token, ignoreCase = true) }
-                }.toList()
-                val message = buildString {
-                    append("المتغيرات المعروفة الموجودة: ")
-                    append(if (found.isEmpty()) "لا يوجد" else found.joinToString("، "))
-                    if (unknown.isNotEmpty()) append("\nمتغيرات غير معروفة: ${unknown.joinToString("، ")}")
-                    append("\n\nهذا فحص بنية القالب فقط، ولا يؤكد أن الكود مقبول لدى شركة الاتصالات.")
+        if (isBuiltInCarrier) {
+            pageBody.addView(button("إعدادات القالب والأكواد الإضافية") {
+                advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }, matchWrap())
+            pageBody.addView(advanced, matchWrap())
+            pageBody.addView(button("فحص قالب الكود") {
+                val raw = template.text.toString()
+                if (raw.isBlank()) toast("أدخل قالب USSD أولاً") else {
+                    val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
+                    val found = known.filter { raw.contains(it, ignoreCase = true) }
+                    val unknown = Regex("\\{[^}]+\\}").findAll(raw).map { it.value }.filter { token ->
+                        known.none { it.equals(token, ignoreCase = true) }
+                    }.toList()
+                    val message = buildString {
+                        append("المتغيرات المعروفة الموجودة: ")
+                        append(if (found.isEmpty()) "لا يوجد" else found.joinToString("، "))
+                        if (unknown.isNotEmpty()) append("\nمتغيرات غير معروفة: ${unknown.joinToString("، ")}")
+                        append("\n\nهذا فحص بنية القالب فقط، ولا يؤكد أن الكود مقبول لدى شركة الاتصالات.")
+                    }
+                    AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
+                        .setPositiveButton("حسناً", null).show()
                 }
-                AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
-                    .setPositiveButton("حسناً", null).show()
-            }
-        })
+            }, matchWrap())
+        }
 
-        if (operatorKey == OperatorType.SYRIATEL.key || operatorKey == OperatorType.MTN.key) {
-            if (Build.VERSION.SDK_INT >= 23) {
-                val simLabels = listOf("الشريحة الافتراضية") + availableSims.map { it.label }
-                val isSyriatel = operatorKey == OperatorType.SYRIATEL.key
-                val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
-                val simSpinner = spinner(simLabels).apply {
-                    val index = availableSims.indexOfFirst { it.id == currentId }
-                    setSelection(if (index < 0) 0 else index + 1)
-                }
-                pageBody.addView(label("شريحة الاتصال لهذه الشركة (اختياري)"))
-                pageBody.addView(simSpinner, matchWrap())
-                pageBody.addView(button("تحديث قائمة الشرائح") {
-                    if (checkSelfPermissionCompat(Manifest.permission.READ_PHONE_STATE)) {
-                        availableSims = getAvailableSims(this)
-                        showPage("settings")
-                    } else requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_READ_PHONE)
-                })
-                pageBody.addView(button("حفظ إعدادات $displayName") {
-                    saveOperatorSettings(operatorKey, template.text.toString(), pin.text.toString(), bin.text.toString(),
-                        distributor.text.toString(), password.text.toString(),
-                        serviceB?.text?.toString() ?: currentCredentials.serviceB,
-                        serviceC?.text?.toString() ?: currentCredentials.serviceC,
-                        serviceD?.text?.toString() ?: currentCredentials.serviceD,
-                        serviceE?.text?.toString() ?: currentCredentials.serviceE,
-                        if (isSyriatel) (if (simSpinner.selectedItemPosition == 0) "" else availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()) else settings.syriatelSimId,
-                        if (!isSyriatel) (if (simSpinner.selectedItemPosition == 0) "" else availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()) else settings.mtnSimId)
-                })
-            } else {
-                pageBody.addView(button("حفظ إعدادات $displayName") {
-                    saveOperatorSettings(operatorKey, template.text.toString(), pin.text.toString(), bin.text.toString(),
-                        distributor.text.toString(), password.text.toString(),
-                        serviceB?.text?.toString() ?: currentCredentials.serviceB,
-                        serviceC?.text?.toString() ?: currentCredentials.serviceC,
-                        serviceD?.text?.toString() ?: currentCredentials.serviceD,
-                        serviceE?.text?.toString() ?: currentCredentials.serviceE,
-                        settings.syriatelSimId, settings.mtnSimId)
-                })
+        fun saveCurrentSettings(syriatelSimId: String, mtnSimId: String) {
+            val templateField = (template.tag as? EditText) ?: template
+            saveOperatorSettings(
+                operatorKey,
+                templateField.text.toString(),
+                pin.text.toString(),
+                bin.text.toString(),
+                distributor.text.toString(),
+                password.text.toString(),
+                serviceB?.text?.toString() ?: currentCredentials.serviceB,
+                serviceC?.text?.toString() ?: currentCredentials.serviceC,
+                serviceD?.text?.toString() ?: currentCredentials.serviceD,
+                serviceE?.text?.toString() ?: currentCredentials.serviceE,
+                syriatelSimId,
+                mtnSimId
+            )
+        }
+
+        if (isBuiltInCarrier && Build.VERSION.SDK_INT >= 23) {
+            val simLabels = listOf("الشريحة الافتراضية") + availableSims.map { it.label }
+            val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
+            val simSpinner = spinner(simLabels).apply {
+                val index = availableSims.indexOfFirst { it.id == currentId }
+                setSelection(if (index < 0) 0 else index + 1)
             }
+            pageBody.addView(label("شريحة الاتصال لهذه الشركة (اختياري)"))
+            pageBody.addView(simSpinner, matchWrap())
+            pageBody.addView(button("تحديث قائمة الشرائح") {
+                if (checkSelfPermissionCompat(Manifest.permission.READ_PHONE_STATE)) {
+                    availableSims = getAvailableSims(this)
+                    showPage("settings")
+                } else requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_READ_PHONE)
+            })
+            pageBody.addView(button("حفظ إعدادات $displayName") {
+                val selectedId = if (simSpinner.selectedItemPosition == 0) "" else
+                    availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()
+                saveCurrentSettings(
+                    if (isSyriatel) selectedId else settings.syriatelSimId,
+                    if (isMtn) selectedId else settings.mtnSimId
+                )
+            }, matchWrap())
         } else {
             pageBody.addView(button("حفظ إعدادات $displayName") {
-                saveOperatorSettings(operatorKey, template.text.toString(), pin.text.toString(), bin.text.toString(),
-                    distributor.text.toString(), password.text.toString(),
-                    serviceB?.text?.toString() ?: currentCredentials.serviceB,
-                    serviceC?.text?.toString() ?: currentCredentials.serviceC,
-                    serviceD?.text?.toString() ?: currentCredentials.serviceD,
-                    serviceE?.text?.toString() ?: currentCredentials.serviceE,
-                    settings.syriatelSimId, settings.mtnSimId)
-            })
+                saveCurrentSettings(settings.syriatelSimId, settings.mtnSimId)
+            }, matchWrap())
         }
 
         pageBody.addView(text(
             if (Build.VERSION.SDK_INT >= 18)
-                "يتم تشفير PIN وBIN وبيانات الموزع باستخدام Android Keystore محلياً."
+                "يتم تشفير بيانات الشريحة محلياً. لا تظهر الرموز بعد مغادرة هذه الشاشة."
             else
-                "على هذا الإصدار القديم تُحفظ البيانات بتشفير برمجي محلي بعد موافقتك، وحمايته أقل من Android Keystore.",
-            11f, C_MUTED, false))
+                "على هذا الإصدار القديم يستخدم شرف تخزيناً محلياً مشفراً بعد موافقتك.",
+            11f, C_MUTED, false
+        ))
     }
 
     private fun saveOperatorSettings(
