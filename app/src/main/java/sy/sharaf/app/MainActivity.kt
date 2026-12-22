@@ -235,6 +235,7 @@ class MainActivity : Activity() {
         val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
             setTextDirectionCompat(this, false)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹+")
             if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
         }
         pendingTransferPhone = ""
@@ -848,16 +849,18 @@ class MainActivity : Activity() {
             .setView(content)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
+                var savedPhone = ""
                 runCatching {
-                    val phoneValue = phone?.text?.toString().orEmpty().ifBlank { fixedPhone }
+                    savedPhone = phone?.text?.toString().orEmpty().ifBlank { fixedPhone }
                     val existingBase = if (existing == null) customers else customers.filterNot {
                         cleanSyrianPhone(it.phone) == cleanSyrianPhone(existing.phone)
                     }
-                    customers = addOrUpdateCustomer(existingBase, name.text.toString(), phoneValue)
+                    customers = addOrUpdateCustomer(existingBase, name.text.toString(), savedPhone)
                     check(storage.saveCustomers(customers)) { "تعذر حفظ دليل الزبائن" }
                 }.onSuccess {
                     toast("تم حفظ بيانات الزبون")
                     if (currentPage == "transfer") {
+                        pendingTransferPhone = savedPhone
                         showPage("transfer")
                     } else {
                         showPage("customers")
