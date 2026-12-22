@@ -161,18 +161,6 @@ class MainActivity : Activity() {
         scroll.addView(pageBody)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setBackgroundColor(C_PANEL)
-        }
-        nav.addView(navButton("التحويل") { showPage("transfer") }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        nav.addView(navButton("الزبائن") { showPage("customers") }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        nav.addView(navButton("السجل") { showPage("history") }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        nav.addView(navButton("الأرصدة") { showPage("balances") }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        nav.addView(navButton("الإعدادات") { showPage("settings") }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        root.addView(nav)
         setContentView(root)
     }
 
@@ -242,15 +230,12 @@ class MainActivity : Activity() {
     }
 
     private fun renderTransfer() {
-        val card = cardColumn()
-        card.addView(text("شرف", 27f, C_TEXT, true))
-        card.addView(text("تحويلاتك وحساباتك في مكان واحد", 13f, C_MUTED, false))
-        pageBody.addView(card)
+        val hero = cardColumn()
+        hero.addView(text("تحويل رصيد", 25f, C_TEXT, true))
+        hero.addView(text("تحويل سريع وآمن بخطوات قليلة", 13f, C_MUTED, false))
+        pageBody.addView(hero)
 
         pageBody.addView(label("رقم الهاتف"))
-        pageBody.addView(button("اختيار زبون من دليل الزبائن") {
-            showPage("customers")
-        }, matchWrap())
         val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
             setTextDirectionCompat(this, false)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
@@ -261,83 +246,59 @@ class MainActivity : Activity() {
 
         pageBody.addView(label("الشركة"))
         val opEntries = operators.values.toList()
-        val opNames = opEntries.map { it.name }
-        val opSpinner = spinner(opNames)
+        val opSpinner = spinner(opEntries.map { it.name })
         pageBody.addView(opSpinner, matchWrap())
-        val detection = text("سيتم التعرف على الشركة تلقائياً من بادئة الرقم، ويمكنك الاختيار يدوياً.", 12f, C_MUTED, false)
-        pageBody.addView(detection)
 
-        pageBody.addView(label("فئة التحويل"))
+        pageBody.addView(label("الرصيد"))
         val denomSpinner = spinner(emptyList())
         pageBody.addView(denomSpinner, matchWrap())
 
         val priceCard = cardColumn()
         priceCard.addView(text("السعر النهائي", 14f, C_MUTED, true))
-        val priceText = text("اختر الشركة والفئة", 23f, C_BLUE, true)
+        val priceText = text("اختر الشركة وفئة الرصيد", 25f, C_BLUE, true)
         priceCard.addView(priceText)
-        val breakdown = text("يشمل التكلفة والربح حسب إعداداتك", 12f, C_MUTED, false)
+        val breakdown = text("يُحسب السعر تلقائياً وفق إعداداتك", 12f, C_MUTED, false)
         priceCard.addView(breakdown)
         pageBody.addView(priceCard)
 
-        pageBody.addView(label("كود USSD — قابل للتعديل قبل الاتصال"))
-        pageBody.addView(text("إذا لم تضف قالب موزع خاصاً بك، يستخدم شرف قائمة التحويل التفاعلية المنشورة للشركة. أكمل طلبات الشبكة بعد فتح الاتصال.", 11f, C_MUTED, false))
-        val codeText = edit("سيظهر كود التحويل هنا ويمكنك تعديله قبل الاتصال", false,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).apply {
-            setTextDirectionCompat(this, false)
-            gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
-            minLines = 2
-            maxLines = 4
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(C_RAISED, 12)
+        pageBody.addView(label("ملاحظات"))
+        val notesInput = edit("ملاحظة اختيارية للتحويل", false,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
+            minLines = 1
+            maxLines = 3
         }
-        pageBody.addView(codeText, matchWrap())
-        val credentialStatus = text("حالة بيانات الشركة: اختر الشركة والفئة لعرض المكونات.", 11f, C_MUTED, false)
-        pageBody.addView(credentialStatus, matchWrap())
-        pageBody.addView(button("فتح إعدادات الشركة المختارة") {
-            val phone = cleanSyrianPhone(phoneInput.text.toString())
-            val selected = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            if (selected == null) toast("اختر الشركة أولاً") else {
-                val section = when (selected.type.key) {
-                    OperatorType.MTN.key -> "mtn"
-                    OperatorType.SYRIATEL.key -> "syriatel"
-                    else -> "others"
-                }
-                navigateToSettingsSection(section, if (section == "others") selected.type.key else "")
-            }
-        }, matchWrap())
+        pageBody.addView(notesInput, matchWrap())
 
-        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val copyButton = button("نسخ الكود") {
-            val code = codeText.text.toString().trim()
-            if (code.isBlank()) toast("لا يوجد كود جاهز للنسخ")
-            else {
-                if (copyToClipboard("Sharaf USSD", code)) toast("تم نسخ كود USSD")
-            }
-        }
-        val executeButton = button("فتح الاتصال") {
+        val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
             val denom = op?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
-            val code = codeText.text.toString().trim()
+            val code = buildCode(op, phone, denom)
+            val note = notesInput.text.toString().trim()
             if (!isValidSyrianMobile(phone) || op == null || denom == null) {
-                toast("تحقق من الرقم والشركة والفئة")
+                toast("تحقق من رقم الهاتف والشركة وفئة الرصيد")
             } else if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
                 toast("أدخل الرقم السري في إعدادات MTN أولاً")
                 navigateToSettingsSection("mtn")
             } else if (code.isBlank()) {
-                toast("أدخل قالب USSD الصحيح في إعدادات الشركة أولاً")
+                toast("أكمل قالب USSD وبيانات الشركة من الإضافات ثم الإعدادات")
             } else if (code.length > 120 || code.any { it.isWhitespace() }) {
-                toast("الكود المعدل غير صالح: يجب ألا يتجاوز 120 رمزاً أو يحتوي على مسافات")
+                toast("كود USSD غير صالح؛ راجع إعدادات الشركة")
             } else if (Regex("\\{[^}]+\\}").containsMatchIn(code)) {
-                toast("بقي متغير غير مستبدل في الكود. راجع قالب الشركة وإعداداتها قبل الاتصال.")
+                toast("بقي متغير غير مستبدل في كود USSD؛ راجع إعدادات الشركة")
             } else if (!code.startsWith("*") || !code.endsWith("#")) {
                 toast("صيغة USSD يجب أن تبدأ بـ * وتنتهي بـ #")
             } else {
                 val price = calculatePrice(op, denom)
                 val priceNote = if (price == null) "\nملاحظة: السعر والربح لن يُسجّلا كمبالغ محسوبة حتى تضبط سعر الصرف." else ""
+                val noteText = if (note.isBlank()) "" else "\nملاحظات: " + note
                 AlertDialog.Builder(this)
-                    .setTitle("مراجعة التحويل")
-                    .setMessage("الرقم: $phone\nالشركة: ${op.name}\nالفئة المعروضة في شرف: ${denom.formatUnits()} وحدة\n\nسيتم فتح قائمة USSD؛ أدخل الرقم والمبلغ كما تطلبهما الشبكة. قد لا تُرسل الفئة المختارة تلقائياً.$priceNote\n\nلا يعتبر التحويل ناجحاً حتى تؤكد النتيجة من رد الشركة.")
+                    .setTitle("تأكيد التحويل")
+                    .setMessage("الرقم: " + phone + "\nالشركة: " + op.name +
+                        "\nالرصيد: " + denom.formatUnits() + " وحدة" +
+                        "\nالسعر: " + (price?.third?.let { formatPlainNumber(it) + " ل.س" } ?: "غير محسوب") +
+                        noteText + priceNote +
+                        "\n\nسيتم فتح قائمة USSD لإكمال التحويل. لا يعتبر التحويل ناجحاً حتى تؤكد النتيجة من رد الشركة.")
                     .setNegativeButton("إلغاء", null)
                     .setPositiveButton("متابعة") { _, _ ->
                         val simId = when (op.type.key) {
@@ -345,109 +306,67 @@ class MainActivity : Activity() {
                             OperatorType.MTN.key -> settings.mtnSimId
                             else -> ""
                         }
-                        beginTransfer(code, phone, op, denom, price, simId)
+                        beginTransfer(code, phone, op, denom, price, simId, note)
                     }
                     .show()
             }
+        }.apply {
+            textSize = 18f
+            minHeight = dp(58)
+            background = rounded(Color.rgb(32, 105, 220), 16)
         }
-        actionRow.addView(copyButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(5) })
-        actionRow.addView(executeButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(5) })
-        pageBody.addView(actionRow)
+        pageBody.addView(transferButton, LinearLayout.LayoutParams(-1, dp(58)).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(16)
+        })
 
-        pageBody.addView(label("مساعد تجميع الفئات"))
-        pageBody.addView(text("أدخل كمية الرصيد المطلوبة ليقترح شرف أقرب مجموعة من فئة إلى ثلاث فئات.", 12f, C_MUTED, false))
-        val targetInput = edit("الكمية المطلوبة، مثال 2000", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-        pageBody.addView(targetInput, matchWrap())
-        val bundleResult = cardColumn()
-        bundleResult.addView(text("ستظهر اقتراحات التجميع هنا", 13f, C_MUTED, false))
-        val calculateButton = button("احسب أفضل المجموعات") {
-            val phone = cleanSyrianPhone(phoneInput.text.toString())
-            val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val target = targetInput.text.toString().replace(',', '.').toDoubleOrNull()
-            bundleResult.removeAllViews()
-            if (op == null || target == null || target <= 0.0) {
-                toast("اختر شركة وأدخل كمية صحيحة")
-            } else {
-                runCatching { suggestDenominationBundles(op.denominations, target, 3) }
-                    .onSuccess { suggestions ->
-                        suggestions.forEachIndexed { index, suggestion ->
-                            bundleResult.addView(text("الخطة ${index + 1}: ${suggestion.denominations.joinToString(" + ") { it.formatUnits() }} وحدة", 15f, C_TEXT, true))
-                            bundleResult.addView(text("المجموع: ${formatPlainNumber(suggestion.totalUnits)} • الفرق: ${formatPlainNumber(suggestion.difference)}", 12f, C_MUTED, false))
-                            suggestion.denominations.forEachIndexed { partIndex, denom ->
-                                val p = calculatePrice(op, denom)
-                                val code = buildCode(op, phone, denom)
-                                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                                row.addView(text("${partIndex + 1}) ${denom.formatUnits()} وحدة • ${p?.third?.let { formatPlainNumber(it) + " ل.س" } ?: "السعر غير محسوب"}", 12f, C_TEXT, false), LinearLayout.LayoutParams(0, -2, 1f))
-                                row.addView(button("نسخ الكود") {
-                                    if (code.isBlank()) toast("أدخل قالب USSD أولاً") else {
-                                        if (copyToClipboard("Sharaf USSD", code)) toast("تم نسخ كود هذه الفئة")
-                                    }
-                                })
-                                bundleResult.addView(row)
-                            }
-                            val total = suggestion.denominations.map { calculatePrice(op, it)?.third }
-                            if (total.all { it != null }) bundleResult.addView(text("إجمالي السعر التقريبي: ${formatPlainNumber(total.sumOf { it ?: 0.0 })} ل.س", 13f, C_BLUE, true))
-                            bundleResult.addView(text("كل فئة تنفذ كعملية مستقلة. لا يرسل التطبيق المجموعة تلقائياً.", 11f, C_MUTED, false))
-                            bundleResult.addView(separator())
-                        }
-                    }
-                    .onFailure { toast(it.message ?: "تعذر حساب المجموعات") }
-            }
+        val extrasToggle = button("الإضافات  ＋") { }
+        extrasToggle.textSize = 14f
+        val extrasPanel = cardColumn().apply { visibility = View.GONE }
+        extrasToggle.setOnClickListener {
+            val opening = extrasPanel.visibility != View.VISIBLE
+            extrasPanel.visibility = if (opening) View.VISIBLE else View.GONE
+            extrasToggle.text = if (opening) "الإضافات  −" else "الإضافات  ＋"
         }
-        pageBody.addView(calculateButton, matchWrap())
-        pageBody.addView(bundleResult, matchWrap())
-        pageBody.addView(text("ملاحظة: فتح كود USSD لا يثبت نجاح التحويل. أكّد النتيجة في السجل بعد ظهور رد شركة الاتصالات.", 12f, C_MUTED, false))
-
-        val shortcuts = cardColumn()
-        shortcuts.addView(text("أكواد سيريتل السريعة", 16f, C_TEXT, true))
-        shortcuts.addView(text("تُستخدم القيم B وC وD وE المحفوظة في إعدادات سيريتل. لا ينفذ شرف العملية تلقائياً؛ يفتح لوحة الاتصال للمراجعة.", 11f, C_MUTED, false))
-        shortcuts.addView(button("تحويل رصيد لزبون") { runSyriatelShortcut("credit") }, matchWrap())
-        shortcuts.addView(button("معرفة رصيد الوحدات") { runSyriatelShortcut("balance") }, matchWrap())
-        shortcuts.addView(button("تغيير الرمز السري للخط") { promptSyriatelPinChange() }, matchWrap())
-        pageBody.addView(shortcuts)
+        extrasPanel.addView(text("أدوات مساعدة وإدارة التطبيق", 15f, C_TEXT, true))
+        extrasPanel.addView(button("دليل الزبائن") { showPage("customers") }, matchWrap())
+        extrasPanel.addView(button("سجل التحويلات") { showPage("history") }, matchWrap())
+        extrasPanel.addView(button("أرصدة الشرائح") { showPage("balances") }, matchWrap())
+        extrasPanel.addView(button("إعدادات الشركات والشرائح والأسعار") { showPage("settings") }, matchWrap())
+        extrasPanel.addView(text("التطبيق مخصص لتحويل الرصيد فقط؛ لا توجد خدمات كاش أو فواتير أو DSL.", 11f, C_MUTED, false))
+        pageBody.addView(extrasToggle, matchWrap())
+        pageBody.addView(extrasPanel, matchWrap())
 
         fun refreshPreview() {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val detected = detectOperator(phone, operators)
-            val op = if (detected != null) operators[detected] else opEntries.getOrNull(opSpinner.selectedItemPosition)
-            val denom = op?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
-            val code = buildCode(op, phone, denom)
+            val selected = if (detected != null) operators[detected] else opEntries.getOrNull(opSpinner.selectedItemPosition)
             if (detected != null) {
-                detection.text = "تم التعرف تلقائياً: ${operators[detected]?.name}"
-            } else if (phone.startsWith("09") && phone.length >= 3) {
-                detection.text = "لم يتم التعرف على الشركة؛ اخترها يدوياً من القائمة."
-            } else detection.text = "سيتم التعرف على الشركة تلقائياً من بادئة الرقم."
-            if (op != null && detected != null) {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
-            val selected = if (detected == null) opEntries.getOrNull(opSpinner.selectedItemPosition) else operators[detected]
-            val d = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
-            if (selected != null) {
-                val credentials = settings.credentialsFor(selected.type.key)
-                fun state(value: String) = if (value.isBlank()) "غير مدخل" else "مدخل"
-                credentialStatus.text = "المكونات: PIN: ${state(credentials.pin)} • BIN: ${state(credentials.binCode)} • رمز الموزع: ${state(credentials.distributorCode)} • كلمة المرور: ${state(credentials.distributorPassword)}"
-                val p = d?.let { calculatePrice(selected, it) }
-                if (d == null) priceText.text = "اختر الفئة"
-                else if (p == null) priceText.text = "أدخل سعر الصرف إذا كانت الفئة بالدولار"
-                else priceText.text = "${formatPlainNumber(p.third)} ل.س"
-                breakdown.text = if (p == null) "تعذر حساب السعر" else "التكلفة: ${formatPlainNumber(p.first)} • الربح: ${formatPlainNumber(p.second)} ل.س"
-                codeText.setText(code)
-                codeText.setSelection(codeText.text.length)
+            val denom = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
+            if (selected == null) {
+                priceText.text = "اختر الشركة وفئة الرصيد"
+                breakdown.text = "يُحسب السعر تلقائياً وفق إعداداتك"
+            } else if (denom == null) {
+                priceText.text = "اختر فئة الرصيد"
+                breakdown.text = selected.name
             } else {
-                priceText.text = "اختر الشركة والفئة"
-                breakdown.text = "يشمل التكلفة والربح حسب إعداداتك"
-                credentialStatus.text = "اختر الشركة لعرض حالة PIN وBIN ورمز الموزع وكلمة المرور."
-                codeText.setText("")
-                codeText.hint = "أدخل رقم هاتف صحيحاً واختر الشركة"
+                val price = calculatePrice(selected, denom)
+                priceText.text = price?.third?.let { formatPlainNumber(it) + " ل.س" }
+                    ?: "أدخل سعر الصرف في الإعدادات"
+                breakdown.text = if (price == null) "تعذر حساب السعر" else
+                    "التكلفة: " + formatPlainNumber(price.first) + " • الربح: " + formatPlainNumber(price.second) + " ل.س"
             }
         }
 
         fun updateDenominations(operatorIndex: Int) {
             val op = opEntries.getOrNull(operatorIndex)
             val labels = op?.denominations?.map { d ->
-                val p = calculatePrice(op, d)?.third
-                if (p == null) "${d.formatUnits()} وحدة" else "${d.formatUnits()} وحدة • ${formatPlainNumber(p)} ل.س"
+                val price = calculatePrice(op, d)?.third
+                if (price == null) d.formatUnits() + " وحدة"
+                else d.formatUnits() + " وحدة • " + formatPlainNumber(price) + " ل.س"
             } ?: emptyList()
             denomSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
             if (labels.isNotEmpty()) denomSpinner.setSelection(0)
@@ -456,11 +375,15 @@ class MainActivity : Activity() {
 
         opSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { updateDenominations(position) }
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                updateDenominations(position)
+            }
         }
         denomSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { refreshPreview() }
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                refreshPreview()
+            }
         }
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
