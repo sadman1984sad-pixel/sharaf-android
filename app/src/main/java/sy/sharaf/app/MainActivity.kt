@@ -232,12 +232,12 @@ class MainActivity : Activity() {
                 toast("بقي متغير غير مستبدل في الكود. راجع قالب الشركة وإعداداتها قبل الاتصال.")
             } else if (!code.startsWith("*") || !code.endsWith("#")) {
                 toast("صيغة USSD يجب أن تبدأ بـ * وتنتهي بـ #")
-            } else if (calculatePrice(op, denom) == null) {
-                toast("أدخل سعر الصرف الصحيح من الإعدادات قبل تنفيذ التحويل")
             } else {
+                val price = calculatePrice(op, denom)
+                val priceNote = if (price == null) "\nملاحظة: السعر والربح لن يُسجّلا كمبالغ محسوبة حتى تضبط سعر الصرف." else ""
                 AlertDialog.Builder(this)
                     .setTitle("مراجعة التحويل")
-                    .setMessage("الرقم: $phone\nالشركة: ${op.name}\nالفئة: ${denom.formatUnits()} وحدة\n\nسيتم فتح واجهة الاتصال. لا يعتبر التحويل ناجحاً حتى تؤكد النتيجة بنفسك.")
+                    .setMessage("الرقم: $phone\nالشركة: ${op.name}\nالفئة المعروضة في شرف: ${denom.formatUnits()} وحدة\n\nسيتم فتح قائمة USSD؛ أدخل الرقم والمبلغ كما تطلبهما الشبكة. قد لا تُرسل الفئة المختارة تلقائياً.$priceNote\n\nلا يعتبر التحويل ناجحاً حتى تؤكد النتيجة من رد الشركة.")
                     .setNegativeButton("إلغاء", null)
                     .setPositiveButton("متابعة") { _, _ ->
                         val simId = when (op.type.key) {
@@ -245,7 +245,7 @@ class MainActivity : Activity() {
                             OperatorType.MTN.key -> settings.mtnSimId
                             else -> ""
                         }
-                        beginTransfer(code, phone, op, denom, calculatePrice(op, denom), simId)
+                        beginTransfer(code, phone, op, denom, price, simId)
                     }
                     .show()
             }
