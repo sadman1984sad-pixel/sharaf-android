@@ -12,23 +12,24 @@ class LocalStorage(context: Context) {
     private val savedSecrets get() = secureSecrets.read()
 
     fun loadSettings(): AppSettings {
+        val allSecrets = savedSecrets
         val legacy = OperatorCredentials(
-            pin = savedSecrets["pin"].orEmpty(),
-            binCode = savedSecrets["bin"].orEmpty(),
-            distributorCode = savedSecrets["distributor"].orEmpty(),
-            distributorPassword = savedSecrets["password"].orEmpty()
+            pin = allSecrets["pin"].orEmpty(),
+            binCode = allSecrets["bin"].orEmpty(),
+            distributorCode = allSecrets["distributor"].orEmpty(),
+            distributorPassword = allSecrets["password"].orEmpty()
         )
         val storedByOperator = linkedMapOf<String, OperatorCredentials>()
-        savedSecrets.keys.filter { it.startsWith("operator.") }.forEach { secretKey ->
+        allSecrets.keys.filter { it.startsWith("operator.") }.forEach { secretKey ->
             val parts = secretKey.split(".")
             if (parts.size == 3) {
                 val key = parts[1]
                 val current = storedByOperator[key] ?: OperatorCredentials()
                 storedByOperator[key] = when (parts[2]) {
-                    "pin" -> current.copy(pin = savedSecrets[secretKey].orEmpty())
-                    "bin" -> current.copy(binCode = savedSecrets[secretKey].orEmpty())
-                    "distributor" -> current.copy(distributorCode = savedSecrets[secretKey].orEmpty())
-                    "password" -> current.copy(distributorPassword = savedSecrets[secretKey].orEmpty())
+                    "pin" -> current.copy(pin = allSecrets[secretKey].orEmpty())
+                    "bin" -> current.copy(binCode = allSecrets[secretKey].orEmpty())
+                    "distributor" -> current.copy(distributorCode = allSecrets[secretKey].orEmpty())
+                    "password" -> current.copy(distributorPassword = allSecrets[secretKey].orEmpty())
                     else -> current
                 }
             }
@@ -42,10 +43,11 @@ class LocalStorage(context: Context) {
         return AppSettings(
             syriatelTemplate = prefs.getString("syriatel_tpl", "") ?: "",
             mtnTemplate = prefs.getString("mtn_tpl", "") ?: "",
-            pin = legacy.pin,
-            binCode = legacy.binCode,
-            distributorCode = legacy.distributorCode,
-            distributorPassword = legacy.distributorPassword,
+            // Legacy shared fields are intentionally cleared after migration into operator-specific entries.
+            pin = "",
+            binCode = "",
+            distributorCode = "",
+            distributorPassword = "",
             operatorCredentials = migrated,
             usdRate = prefs.getString("usd_rate", "0")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
             profitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT",
