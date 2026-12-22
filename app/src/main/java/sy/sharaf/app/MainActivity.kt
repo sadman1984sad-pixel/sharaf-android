@@ -513,52 +513,151 @@ class MainActivity : Activity() {
     }
 
     private fun renderHistory() {
-        val today = todayKey()
-        val successful = records.filter { it.dateTimeText.startsWith(today) && it.status == TransferStatus.SUCCEEDED }
-        val summary = cardColumn()
-        summary.addView(text("ملخص اليوم", 16f, C_TEXT, true))
-        summary.addView(text("عمليات ناجحة: ${successful.size}", 14f, C_MUTED, false))
-        summary.addView(text("إجمالي المبيعات: ${formatPlainNumber(successful.sumOf { it.finalPriceSyp })} ل.س", 14f, C_TEXT, true))
-        summary.addView(text("الربح المحقق: ${formatPlainNumber(successful.sumOf { it.profitSyp })} ل.س", 17f, C_BLUE, true))
-        pageBody.addView(summary)
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(button("تصدير CSV") { exportCsv() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(4) })
-        actions.addView(button("حذف عمليات اليوم") {
-            AlertDialog.Builder(this).setTitle("حذف سجل اليوم؟")
-                .setMessage("سيتم حذف جميع عمليات اليوم فقط.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف") { _, _ ->
-                    records = records.filterNot { it.dateTimeText.startsWith(todayKey()) }
-                    storage.saveRecords(records); showPage("history")
-                }.show()
-        }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(4) })
-        pageBody.addView(actions)
-        if (records.isEmpty()) pageBody.addView(text("لا توجد عمليات مسجلة بعد", 14f, C_MUTED, false))
-        records.forEach { record ->
-            val item = cardColumn()
-            item.addView(text(record.phone, 17f, C_TEXT, true))
-            item.addView(text("${record.operator.displayName} • ${record.dateTimeText}", 12f, C_MUTED, false))
-            item.addView(text("الفئة ${formatPlainNumber(record.units)} وحدة • السعر ${formatPlainNumber(record.finalPriceSyp)} ل.س", 13f, C_TEXT, false))
-            item.addView(text("الحالة: ${record.status.title}", 13f, if (record.status == TransferStatus.SUCCEEDED) C_BLUE else C_MUTED, true))
-            item.addView(text("الربح المحتسب: ${formatPlainNumber(if (record.status == TransferStatus.SUCCEEDED) record.profitSyp else 0.0)} ل.س", 12f, C_MUTED, false))
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            if (record.status == TransferStatus.PENDING) {
-                row.addView(button("تأكيد النجاح") { updateRecord(record.id, TransferStatus.SUCCEEDED) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-                row.addView(button("تأكيد الفشل") { updateRecord(record.id, TransferStatus.FAILED) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
-            } else {
-                row.addView(button("تغيير الحالة") {
-                    val names = arrayOf("بانتظار التأكيد", "ناجحة", "فاشلة")
-                    AlertDialog.Builder(this).setTitle("تعديل حالة العملية")
-                        .setItems(names) { _, which -> updateRecord(record.id, TransferStatus.values()[which]) }.show()
-                }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        pageBody.addView(text("التاريخ الهجري اليوم: ${hijriDateLabel(Date())}", 13f, C_BLUE, true))
+        val search = edit("ابحث بالاسم أو رقم الهاتف أو الشركة", false, InputType.TYPE_CLASS_TEXT)
+        search.setText(historySearchQuery)
+        pageBody.addView(search, matchWrap())
+
+        val dateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun dateLabel(value: String, emptyText: String) = if (value.isBlank()) emptyText else value
+        dateRow.addView(button("من: ${dateLabel(historyFromDate, "البداية")}") {
+            val current = parseHistoryDate(historyFromDate)
+            DatePickerDialog(this, { _, year, month, day ->
+                historyFromDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                renderHistory()
+            }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).show()
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+        dateRow.addView(button("إلى: ${dateLabel(historyToDate, "النهاية")}") {
+            val current = parseHistoryDate(historyToDate)
+            DatePickerDialog(this, { _, year, month, day ->
+                historyToDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                renderHistory()
+            }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).show()
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(4) })
+        pageBody.addView(dateRow)
+        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quickRow.addView(button("عمليات اليوم") {
+            val today = todayKey()
+            historyFromDate = today
+            historyToDate = today
+            renderHistory()
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        quickRow.addView(button("مسح التصفية") {
+            historyFromDate = ""
+            historyToDate = ""
+            historySearchQuery = ""
+            renderHistory()
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        pageBody.addView(quickRow)
+        pageBody.addView(button("تصدير النتائج المعروضة إلى Excel / CSV") {
+            exportCsv(historyFilteredRecords)
+        }, matchWrap())
+
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageBody.addView(results, matchWrap())
+
+        fun renderResults() {
+            val query = historySearchQuery.trim().lowercase(Locale.ROOT)
+            val filtered = records.filter { record ->
+                val date = record.dateTimeText.take(10)
+                val matchesSearch = query.isBlank() ||
+                    record.phone.lowercase(Locale.ROOT).contains(query) ||
+                    record.operator.displayName.lowercase(Locale.ROOT).contains(query) ||
+                    record.operator.key.lowercase(Locale.ROOT).contains(query)
+                val matchesStart = historyFromDate.isBlank() || date >= historyFromDate
+                val matchesEnd = historyToDate.isBlank() || date <= historyToDate
+                matchesSearch && matchesStart && matchesEnd
+            }.sortedByDescending { it.timestamp }
+            historyFilteredRecords = filtered
+            results.removeAllViews()
+
+            val successful = filtered.filter { it.status == TransferStatus.SUCCEEDED }
+            val summary = cardColumn()
+            summary.addView(text("ملخص النتائج", 16f, C_TEXT, true))
+            summary.addView(text("عدد العمليات: ${filtered.size} • الناجحة: ${successful.size}", 13f, C_MUTED, false))
+            summary.addView(text("إجمالي المبيعات: ${formatPlainNumber(successful.sumOf { it.finalPriceSyp })} ل.س", 14f, C_TEXT, true))
+            summary.addView(text("الربح المحقق: ${formatPlainNumber(successful.sumOf { it.profitSyp })} ل.س", 17f, C_BLUE, true))
+            results.addView(summary)
+
+            if (filtered.isEmpty()) {
+                results.addView(text("لا توجد عمليات تطابق البحث أو الفترة المحددة.", 14f, C_MUTED, false))
             }
-            row.addView(button("حذف") {
-                AlertDialog.Builder(this).setMessage("حذف هذه العملية؟").setNegativeButton("إلغاء", null)
-                    .setPositiveButton("حذف") { _, _ -> records = records.filterNot { it.id == record.id }; storage.saveRecords(records); showPage("history") }.show()
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
-            item.addView(row)
-            pageBody.addView(item)
+            filtered.forEach { record ->
+                val item = cardColumn()
+                item.addView(text(record.phone, 17f, C_TEXT, true))
+                item.addView(text("${record.operator.displayName} • ${record.dateTimeText}", 12f, C_MUTED, false))
+                item.addView(text("الفئة ${formatPlainNumber(record.units)} وحدة • السعر ${formatPlainNumber(record.finalPriceSyp)} ل.س", 13f, C_TEXT, false))
+                item.addView(text("الحالة: ${record.status.title}", 13f,
+                    if (record.status == TransferStatus.SUCCEEDED) C_BLUE else C_MUTED, true))
+                item.addView(text("الربح المحتسب: ${formatPlainNumber(if (record.status == TransferStatus.SUCCEEDED) record.profitSyp else 0.0)} ل.س", 12f, C_MUTED, false))
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                if (record.status == TransferStatus.PENDING) {
+                    row.addView(button("تأكيد النجاح") { updateRecord(record.id, TransferStatus.SUCCEEDED) },
+                        LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+                    row.addView(button("تأكيد الفشل") { updateRecord(record.id, TransferStatus.FAILED) },
+                        LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+                } else {
+                    row.addView(button("تغيير الحالة") {
+                        val names = arrayOf("بانتظار التأكيد", "ناجحة", "فاشلة")
+                        AlertDialog.Builder(this).setTitle("تعديل حالة العملية")
+                            .setItems(names) { _, which -> updateRecord(record.id, TransferStatus.values()[which]) }.show()
+                    }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                }
+                row.addView(button("حذف") {
+                    AlertDialog.Builder(this).setMessage("حذف هذه العملية؟").setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف") { _, _ ->
+                            records = records.filterNot { it.id == record.id }
+                            storage.saveRecords(records)
+                            renderHistory()
+                        }.show()
+                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+                item.addView(row)
+                results.addView(item)
+            }
         }
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                historySearchQuery = s?.toString().orEmpty()
+                renderResults()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        renderResults()
+    }
+
+    private fun parseHistoryDate(value: String): Calendar {
+        val calendar = Calendar.getInstance()
+        if (value.isNotBlank()) runCatching {
+            val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(value)
+            if (date != null) calendar.time = date
+        }
+        return calendar
+    }
+
+    private fun hijriDateLabel(date: Date): String {
+        val monthNames = arrayOf("محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة",
+            "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة")
+        if (Build.VERSION.SDK_INT >= 24) runCatching {
+            val type = Class.forName("android.icu.util.IslamicCalendar")
+            val calendar = type.getConstructor().newInstance()
+            type.getMethod("setTime", Date::class.java).invoke(calendar, date)
+            val get = type.getMethod("get", Int::class.javaPrimitiveType)
+            val year = get.invoke(calendar, Calendar.YEAR) as Int
+            val month = get.invoke(calendar, Calendar.MONTH) as Int
+            val day = get.invoke(calendar, Calendar.DAY_OF_MONTH) as Int
+            return "$day ${monthNames[month.coerceIn(0, 11)]} $year هـ"
+        }
+        val millis = date.time
+        val julianDay = kotlin.math.floor(millis / 86400000.0 + 2440587.5).toInt()
+        val year = kotlin.math.floor((30.0 * (julianDay - 1948440) + 10646.0) / 10631.0).toInt()
+        fun islamicToJulian(y: Int, m: Int, d: Int): Int =
+            d + kotlin.math.ceil(29.5 * (m - 1)).toInt() + (y - 1) * 354 +
+                kotlin.math.floor((3 + 11.0 * y) / 30.0).toInt() + 1948439
+        val month = (kotlin.math.ceil((julianDay - (29.0 + islamicToJulian(year, 1, 1))) / 29.5).toInt() + 1).coerceIn(1, 12)
+        val day = julianDay - islamicToJulian(year, month, 1) + 1
+        return "$day ${monthNames[month - 1]} $year هـ (تقريبي)"
     }
 
     private fun updateRecord(id: Long, status: TransferStatus) {
@@ -1195,11 +1294,11 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun exportCsv() {
+    private fun exportCsv(exportRecords: List<TransferRecord> = records) {
         val builder = StringBuilder()
         builder.append("\uFEFF")
         builder.append(listOf("التاريخ", "الرقم", "الشركة", "الوحدات", "التكلفة", "الربح", "السعر النهائي", "الحالة").joinToString(",") { csvEscape(it) }).append('\n')
-        records.forEach { r ->
+        exportRecords.forEach { r ->
             val values = listOf(r.dateTimeText, r.phone, r.operator.displayName, formatPlainNumber(r.units),
                 formatPlainNumber(r.baseCostSyp), formatPlainNumber(r.profitSyp), formatPlainNumber(r.finalPriceSyp), r.status.title)
             builder.append(values.joinToString(",") { csvEscape(it) }).append('\n')
