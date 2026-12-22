@@ -887,7 +887,7 @@ class MainActivity : Activity() {
                     usdRate = rateValue,
                     profitType = "PERCENT",
                     profitValue = mtnProfitValue!!,
-                    mtnProfitPercent = mtnProfitValue,
+                    mtnProfitPercent = mtnProfitValue!!,
                     syriatelProfitPercent = syriatelProfitValue!!,
                     roundingStep = when (roundingSpinner.selectedItemPosition) { 0 -> 0; 2 -> 5; 3 -> 10; else -> 1 }
                 )
