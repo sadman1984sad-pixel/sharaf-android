@@ -4,6 +4,12 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import java.lang.reflect.Method
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class LocalStorage(context: Context) {
     private val appContext = context.applicationContext
@@ -62,6 +68,12 @@ class LocalStorage(context: Context) {
         )
     }
 
+    fun isLegacySecretStorageEnabled(): Boolean =
+        prefs.getBoolean("legacy_secret_storage_enabled", false)
+
+    fun enableLegacySecretStorage(): Boolean =
+        prefs.edit().putBoolean("legacy_secret_storage_enabled", true).commit()
+
     fun saveSettings(s: AppSettings): Boolean {
         val generalSaved = prefs.edit()
             .putString("syriatel_tpl", s.syriatelTemplate)
@@ -95,7 +107,10 @@ class LocalStorage(context: Context) {
     }
 
     fun loadCatalogJson(): String = prefs.getString("catalog_json", null) ?: DEFAULT_CATALOG_JSON
-    fun saveCatalogJson(json: String): Boolean = prefs.edit().putString("catalog_json", json).commit()
+    fun saveCatalogJson(json: String): Boolean {
+        val saved = prefs.edit().putString("catalog_json", json).commit()
+        return saved && loadCatalogJson() == json
+    }
     fun resetCatalogJson() { prefs.edit().remove("catalog_json").commit() }
     fun loadCatalogLastCheck(): Long = prefs.getLong("catalog_last_check", 0L)
     fun saveCatalogLastCheck(timestamp: Long) { prefs.edit().putLong("catalog_last_check", timestamp).commit() }
@@ -118,20 +133,20 @@ private class SecureSecretStorage(
     private val prefs: android.content.SharedPreferences
 ) {
     private val prefKey = "secure_secrets_blob_api18_v1"
+    private val legacyPrefKey = "secure_secrets_blob_legacy_v1"
+    private val legacyKeyFile = "sharaf_legacy_secret_key_v1"
+    private val legacyConsentKey = "legacy_secret_storage_enabled"
+    private val aesKeySize = 16
+    private val hmacKeySize = 32
+    private val ivSize = 16
+    private val macSize = 32
 
     fun read(): Map<String, String> {
-        val blob = prefs.getString(prefKey, null) ?: return emptyMap()
-        if (Build.VERSION.SDK_INT < 18) return emptyMap()
+        val blob = prefs.getString(prefKey, null)
+        if (Build.VERSION.SDK_INT < 18 || blob == null) return readLegacy()
         return runCatching {
             val plain = invokeApi18("decrypt", Base64.decode(blob, Base64.NO_WRAP)) as ByteArray
-            val json = org.json.JSONObject(String(plain, Charsets.UTF_8))
-            val values = linkedMapOf<String, String>()
-            val keys = json.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                values[key] = json.optString(key)
-            }
-            values
+            decodeSecrets(plain)
         }.getOrElse {
             // Keep the encrypted blob for diagnosis/recovery instead of deleting it on a transient Keystore error.
             emptyMap()
@@ -140,14 +155,94 @@ private class SecureSecretStorage(
 
     fun write(secrets: Map<String, String>): Boolean {
         if (secrets.values.all { it.isBlank() }) {
-            return prefs.edit().remove(prefKey).commit()
+            val removed = prefs.edit().remove(prefKey).remove(legacyPrefKey).commit()
+            context.deleteFile(legacyKeyFile)
+            return removed
         }
-        if (Build.VERSION.SDK_INT < 18) return false
+
+        if (Build.VERSION.SDK_INT < 18) {
+            if (!prefs.getBoolean(legacyConsentKey, false)) return false
+            return writeLegacy(secrets)
+        }
+
         return runCatching {
             val json = org.json.JSONObject().apply { secrets.forEach { (key, value) -> put(key, value) } }.toString()
             val encrypted = invokeApi18("encrypt", json.toByteArray(Charsets.UTF_8)) as ByteArray
-            prefs.edit().putString(prefKey, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit()
+            val saved = prefs.edit().putString(prefKey, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit()
+            if (saved) {
+                prefs.edit().remove(legacyPrefKey).commit()
+                context.deleteFile(legacyKeyFile)
+            }
+            saved
         }.getOrDefault(false)
+    }
+
+    private fun readLegacy(): Map<String, String> {
+        val encoded = prefs.getString(legacyPrefKey, null) ?: return emptyMap()
+        return runCatching {
+            val key = context.openFileInput(legacyKeyFile).use { it.readBytes() }
+            require(key.size == aesKeySize + hmacKeySize) { "Legacy encryption key is invalid" }
+            val blob = Base64.decode(encoded, Base64.NO_WRAP)
+            require(blob.size > ivSize + macSize) { "Encrypted data is incomplete" }
+
+            val authenticated = blob.copyOfRange(0, blob.size - macSize)
+            val suppliedMac = blob.copyOfRange(blob.size - macSize, blob.size)
+            val hmacKey = key.copyOfRange(aesKeySize, key.size)
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(hmacKey, "HmacSHA256"))
+            val expectedMac = mac.doFinal(authenticated)
+            require(MessageDigest.isEqual(expectedMac, suppliedMac)) { "Encrypted data authentication failed" }
+
+            val iv = authenticated.copyOfRange(0, ivSize)
+            val ciphertext = authenticated.copyOfRange(ivSize, authenticated.size)
+            val aesKey = key.copyOfRange(0, aesKeySize)
+            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), IvParameterSpec(iv))
+            decodeSecrets(cipher.doFinal(ciphertext))
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun writeLegacy(secrets: Map<String, String>): Boolean = runCatching {
+        val key = if (context.getFileStreamPath(legacyKeyFile).exists()) {
+            context.openFileInput(legacyKeyFile).use { it.readBytes() }
+        } else {
+            ByteArray(aesKeySize + hmacKeySize).also { generated ->
+                SecureRandom().nextBytes(generated)
+                context.openFileOutput(legacyKeyFile, Context.MODE_PRIVATE).use { output ->
+                    output.write(generated)
+                    output.flush()
+                }
+            }
+        }
+        require(key.size == aesKeySize + hmacKeySize) { "Legacy encryption key is invalid" }
+
+        val aesKey = key.copyOfRange(0, aesKeySize)
+        val hmacKey = key.copyOfRange(aesKeySize, key.size)
+        val iv = ByteArray(ivSize).also { SecureRandom().nextBytes(it) }
+        val plain = org.json.JSONObject().apply { secrets.forEach { (name, value) -> put(name, value) } }
+            .toString().toByteArray(Charsets.UTF_8)
+
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"), IvParameterSpec(iv))
+        val ciphertext = cipher.doFinal(plain)
+        val authenticated = iv + ciphertext
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(hmacKey, "HmacSHA256"))
+        val tag = mac.doFinal(authenticated)
+        prefs.edit()
+            .putString(legacyPrefKey, Base64.encodeToString(authenticated + tag, Base64.NO_WRAP))
+            .commit()
+    }.getOrDefault(false)
+
+    private fun decodeSecrets(plain: ByteArray): Map<String, String> {
+        val json = org.json.JSONObject(String(plain, Charsets.UTF_8))
+        val values = linkedMapOf<String, String>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            values[key] = json.optString(key)
+        }
+        return values
     }
 
     private fun invokeApi18(methodName: String, payload: ByteArray): Any {

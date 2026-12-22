@@ -272,9 +272,7 @@ class MainActivity : Activity() {
             val code = codeText.text.toString().trim()
             if (code.isBlank()) toast("لا يوجد كود جاهز للنسخ")
             else {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Sharaf USSD", code))
-                toast("تم نسخ كود USSD")
+                if (copyToClipboard("Sharaf USSD", code)) toast("تم نسخ كود USSD")
             }
         }
         val executeButton = button("فتح الاتصال") {
@@ -343,9 +341,7 @@ class MainActivity : Activity() {
                                 row.addView(text("${partIndex + 1}) ${denom.formatUnits()} وحدة • ${p?.third?.let { formatPlainNumber(it) + " ل.س" } ?: "السعر غير محسوب"}", 12f, C_TEXT, false), LinearLayout.LayoutParams(0, -2, 1f))
                                 row.addView(button("نسخ الكود") {
                                     if (code.isBlank()) toast("أدخل قالب USSD أولاً") else {
-                                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("Sharaf USSD", code))
-                                        toast("تم نسخ كود هذه الفئة")
+                                        if (copyToClipboard("Sharaf USSD", code)) toast("تم نسخ كود هذه الفئة")
                                     }
                                 })
                                 bundleResult.addView(row)
@@ -740,7 +736,12 @@ class MainActivity : Activity() {
             })
         }
 
-        pageBody.addView(text("يتم تشفير PIN وBIN وبيانات الموزع محلياً. لا تضع بيانات حقيقية في صور الشاشة أو ترسلها في المحادثات.", 11f, C_MUTED, false))
+        pageBody.addView(text(
+            if (Build.VERSION.SDK_INT >= 18)
+                "يتم تشفير PIN وBIN وبيانات الموزع باستخدام Android Keystore محلياً."
+            else
+                "على هذا الإصدار القديم تُحفظ البيانات بتشفير برمجي محلي بعد موافقتك، وحمايته أقل من Android Keystore.",
+            11f, C_MUTED, false))
     }
 
     private fun saveOperatorSettings(
@@ -755,8 +756,29 @@ class MainActivity : Activity() {
         serviceD: String,
         serviceE: String,
         syriatelSimId: String,
-        mtnSimId: String
+        mtnSimId: String,
+        legacyConsentGranted: Boolean = false
     ) {
+        val hasSecrets = listOf(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
+            .any { it.isNotBlank() }
+        if (Build.VERSION.SDK_INT < 18 && hasSecrets &&
+            !storage.isLegacySecretStorageEnabled() && !legacyConsentGranted) {
+            AlertDialog.Builder(this)
+                .setTitle("حفظ آمن على إصدار Android قديم")
+                .setMessage("هذا الهاتف لا يدعم Android Keystore. يمكن لشرف حفظ البيانات بتشفير برمجي داخل مساحة التطبيق الخاصة، لكن حمايتها أقل من التخزين المحمي بمخزن مفاتيح النظام، ولا يحميها من جهاز مروّت. تابع فقط إذا كان الهاتف موثوقاً.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("أوافق وأتابع") { _, _ ->
+                    if (storage.enableLegacySecretStorage()) {
+                        saveOperatorSettings(operatorKey, template, pin, bin, distributor, password,
+                            serviceB, serviceC, serviceD, serviceE, syriatelSimId, mtnSimId, true)
+                    } else {
+                        toast("تعذر تفعيل الحفظ المحلي المشفر")
+                    }
+                }
+                .show()
+            return
+        }
+
         val literalSecrets = listOf(pin, bin, distributor, password).filter { it.length >= 3 }
         if (literalSecrets.any { template.contains(it) }) {
             toast("القالب يحتوي على قيمة سرية مباشرة. استبدلها بالمتغيرات {PIN} أو {BIN} أو {DISTRIBUTOR} أو {PASSWORD} لحفظها مشفرة.")
@@ -770,10 +792,13 @@ class MainActivity : Activity() {
         else if (operatorKey == OperatorType.MTN.key) mtnTemplate = template.trim()
         else {
             runCatching { updateOperatorTemplate(catalogJson, operatorKey, template) }
-                .onSuccess {
-                    catalogJson = it
+                .onSuccess { updatedCatalog ->
+                    if (!persistCatalog(updatedCatalog)) {
+                        toast("تعذر حفظ قالب الشركة على الجهاز")
+                        return
+                    }
+                    catalogJson = updatedCatalog
                     operators = validateCatalog(catalogJson)
-                    storage.saveCatalogJson(catalogJson)
                 }
                 .onFailure {
                     toast("تعذر حفظ قالب الشركة: ${it.message ?: "بيانات غير صالحة"}")
@@ -795,12 +820,33 @@ class MainActivity : Activity() {
             OperatorType.MTN.key -> restored.mtnTemplate == mtnTemplate
             else -> true
         }
-        if (saved && restored.credentialsFor(operatorKey) == expectedCredentials && templateVerified) {
+        val catalogVerified = operatorKey == OperatorType.MTN.key ||
+            operatorKey == OperatorType.SYRIATEL.key || storage.loadCatalogJson() == catalogJson
+        if (saved && restored.credentialsFor(operatorKey) == expectedCredentials && templateVerified && catalogVerified) {
             settings = restored
             toast("تم حفظ إعدادات $operatorKey والتحقق من تخزينها المشفر")
             showPage("transfer")
         } else {
             toast("تعذر التحقق من حفظ إعدادات الشركة. لم يتم الإعلان عن نجاح الحفظ.")
+        }
+    }
+
+    private fun persistCatalog(json: String): Boolean {
+        return storage.saveCatalogJson(json) && storage.loadCatalogJson() == json
+    }
+
+    private fun copyToClipboard(label: String, value: String): Boolean {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (manager == null) {
+            toast("تعذر الوصول إلى الحافظة على هذا الجهاز")
+            return false
+        }
+        return runCatching {
+            manager.setPrimaryClip(ClipData.newPlainText(label, value))
+            true
+        }.getOrElse {
+            toast("تعذر النسخ إلى الحافظة: ${it.message ?: "خطأ غير معروف"}")
+            false
         }
     }
 
@@ -847,10 +893,13 @@ class MainActivity : Activity() {
                 addOrUpdateOperator(catalogJson, newKey.text.toString(), newName.text.toString(), prefixes.text.toString(),
                     if (currencySpinner.selectedItemPosition == 1) "USD" else "SYP_NEW",
                     firstUnits.text.toString(), firstPrice.text.toString(), newTemplate.text.toString())
-            }.onSuccess {
-                catalogJson = it
+            }.onSuccess { updatedCatalog ->
+                if (!persistCatalog(updatedCatalog)) {
+                    toast("تعذر حفظ الشركة الجديدة على الجهاز")
+                    return
+                }
+                catalogJson = updatedCatalog
                 operators = validateCatalog(catalogJson)
-                storage.saveCatalogJson(catalogJson)
                 selectedOtherOperatorKey = newKey.text.toString().trim().lowercase(Locale.US).replace(Regex("[^a-z0-9_-]"), "")
                 toast("أضيفت الشركة. افتح إعداداتها أعلاه لإدخال رموزها السرية.")
                 settingsSection = "others"
@@ -869,10 +918,13 @@ class MainActivity : Activity() {
             val selected = operatorList.getOrNull(addDenomSpinner.selectedItemPosition)
             if (selected == null) toast("لا توجد شركة محددة") else runCatching {
                 addDenominationToCatalog(catalogJson, selected.type.key, extraUnits.text.toString(), extraPrice.text.toString())
-            }.onSuccess {
-                catalogJson = it
+            }.onSuccess { updatedCatalog ->
+                if (!persistCatalog(updatedCatalog)) {
+                    toast("تعذر حفظ الفئة على الجهاز")
+                    return
+                }
+                catalogJson = updatedCatalog
                 operators = validateCatalog(catalogJson)
-                storage.saveCatalogJson(catalogJson)
                 toast("أضيفت الفئة وحُفظت القائمة")
             }.onFailure { toast(it.message ?: "تعذرت إضافة الفئة") }
         })
@@ -887,9 +939,13 @@ class MainActivity : Activity() {
         pageBody.addView(button("التحقق من القائمة وحفظها") {
             runCatching { validateCatalog(json.text.toString()) }
                 .onSuccess { parsed ->
+                    val updatedCatalog = json.text.toString()
+                    if (!persistCatalog(updatedCatalog)) {
+                        toast("تعذر حفظ قائمة الشركات والفئات على الجهاز")
+                        return@onSuccess
+                    }
                     operators = parsed
-                    catalogJson = json.text.toString()
-                    storage.saveCatalogJson(catalogJson)
+                    catalogJson = updatedCatalog
                     toast("تم التحقق من القائمة وحفظ ${operators.size} شركة")
                 }
                 .onFailure { toast(it.message ?: "بيانات القائمة غير صالحة") }
@@ -897,9 +953,12 @@ class MainActivity : Activity() {
         pageBody.addView(button("استعادة قائمة الشركات الأصلية") {
             AlertDialog.Builder(this).setMessage("استعادة بيانات الشركات والفئات الأصلية؟")
                 .setNegativeButton("إلغاء", null).setPositiveButton("استعادة") { _, _ ->
+                    if (!persistCatalog(DEFAULT_CATALOG_JSON)) {
+                        toast("تعذر استعادة قائمة الشركات على الجهاز")
+                        return@setPositiveButton
+                    }
                     catalogJson = DEFAULT_CATALOG_JSON
                     operators = validateCatalog(catalogJson)
-                    storage.resetCatalogJson()
                     selectedOtherOperatorKey = ""
                     showPage("settings")
                 }.show()
@@ -931,13 +990,13 @@ class MainActivity : Activity() {
 
     private fun promptSyriatelPinChange() {
         val credentials = settings.credentialsFor(OperatorType.SYRIATEL.key)
-        val pinOne = EditText(this).apply {
+        val pinOne = SafeEditText(this).apply {
             hint = "الرمز السري الجديد"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(C_PANEL, 10)
         }
-        val pinTwo = EditText(this).apply {
+        val pinTwo = SafeEditText(this).apply {
             hint = "أعد كتابة الرمز السري الجديد"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -1011,7 +1070,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 result.onSuccess { merged ->
                     val changed = merged != catalogJson
-                    val saved = storage.saveCatalogJson(merged)
+                    val saved = persistCatalog(merged)
                     if (saved) {
                         catalogJson = merged
                         operators = validateCatalog(merged)
@@ -1108,7 +1167,7 @@ class MainActivity : Activity() {
         return field
     }
 
-    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = EditText(this).apply {
+    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = SafeEditText(this).apply {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)

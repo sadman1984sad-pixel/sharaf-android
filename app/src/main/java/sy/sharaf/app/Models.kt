@@ -175,26 +175,74 @@ fun buildSyriatelServiceCode(action: String, credentials: OperatorCredentials, n
     }
 }
 
-/** Merge remote carrier denomination data while preserving user-created operators and local templates. */
+/**
+ * Refresh carrier catalog data without discarding local user edits.
+ *
+ * Remote values update untouched built-in denominations. A denomination whose
+ * local price differs from the bundled default is treated as a user override.
+ * Local-only denominations are retained; remote-only denominations are added.
+ */
 fun mergeRemoteDenominations(localJson: String, remoteJson: String): String {
     val localRoot = JSONObject(localJson)
     val remoteRoot = JSONObject(remoteJson)
     val localOperators = localRoot.getJSONObject("operators")
     val remoteOperators = remoteRoot.getJSONObject("operators")
+    val defaultOperators = JSONObject(DEFAULT_CATALOG_JSON).getJSONObject("operators")
+
+    fun findByUnits(array: JSONArray, units: Double): JSONObject? {
+        for (i in 0 until array.length()) {
+            val item = array.getJSONObject(i)
+            if (kotlin.math.abs(item.getDouble("units") - units) <= 0.000001) return item
+        }
+        return null
+    }
+
     val keys = remoteOperators.keys()
     while (keys.hasNext()) {
         val key = keys.next()
         if (!localOperators.has(key)) continue
+
         val remoteOperator = remoteOperators.getJSONObject(key)
         val remoteDenominations = remoteOperator.optJSONArray("denominations") ?: continue
         val localOperator = localOperators.getJSONObject(key)
-        localOperator.put("denominations", JSONArray(remoteDenominations.toString()))
-        val currency = remoteOperator.optString("price_currency", "")
-        if (currency.isNotBlank()) localOperator.put("price_currency", currency)
+        val localDenominations = localOperator.optJSONArray("denominations") ?: JSONArray()
+        val defaultOperator = defaultOperators.optJSONObject(key)
+        val defaultDenominations = defaultOperator?.optJSONArray("denominations") ?: JSONArray()
+
+        val merged = mutableListOf<JSONObject>()
+        for (i in 0 until remoteDenominations.length()) {
+            val remoteItem = remoteDenominations.getJSONObject(i)
+            val units = remoteItem.getDouble("units")
+            val localItem = findByUnits(localDenominations, units)
+            val defaultItem = findByUnits(defaultDenominations, units)
+            val userChangedPrice = localItem != null &&
+                (defaultItem == null ||
+                    kotlin.math.abs(localItem.getDouble("price") - defaultItem.getDouble("price")) > 0.000001)
+            merged.add(JSONObject((if (userChangedPrice) localItem else remoteItem).toString()))
+        }
+
+        for (i in 0 until localDenominations.length()) {
+            val localItem = localDenominations.getJSONObject(i)
+            val units = localItem.getDouble("units")
+            if (merged.none { kotlin.math.abs(it.getDouble("units") - units) <= 0.000001 }) {
+                merged.add(JSONObject(localItem.toString()))
+            }
+        }
+        val sorted = merged.sortedBy { it.getDouble("units") }
+        localOperator.put("denominations", JSONArray().apply { sorted.forEach { put(it) } })
+
+        val localCurrency = localOperator.optString("price_currency", "")
+        val defaultCurrency = defaultOperator?.optString("price_currency", "")
+        val remoteCurrency = remoteOperator.optString("price_currency", "")
+        val localCurrencyWasChanged = localCurrency.isNotBlank() &&
+            (defaultCurrency.isNullOrBlank() ||
+                !localCurrency.equals(defaultCurrency, ignoreCase = true))
+        if (remoteCurrency.isNotBlank() && !localCurrencyWasChanged) {
+            localOperator.put("price_currency", remoteCurrency)
+        }
     }
     return localRoot.toString(2)
 }
-
 fun updateOperatorTemplate(jsonText: String, operatorKey: String, template: String): String {
     val root = JSONObject(jsonText)
     val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
