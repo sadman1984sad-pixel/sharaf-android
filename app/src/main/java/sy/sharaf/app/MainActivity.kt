@@ -228,6 +228,10 @@ class MainActivity : Activity() {
                 toast("أدخل قالب USSD الصحيح في إعدادات الشركة أولاً")
             } else if (code.length > 120 || code.any { it.isWhitespace() }) {
                 toast("الكود المعدل غير صالح: يجب ألا يتجاوز 120 رمزاً أو يحتوي على مسافات")
+            } else if (Regex("\\{[^}]+\\}").containsMatchIn(code)) {
+                toast("بقي متغير غير مستبدل في الكود. راجع قالب الشركة وإعداداتها قبل الاتصال.")
+            } else if (!code.startsWith("*") || !code.endsWith("#")) {
+                toast("صيغة USSD يجب أن تبدأ بـ * وتنتهي بـ #")
             } else if (calculatePrice(op, denom) == null) {
                 toast("أدخل سعر الصرف الصحيح من الإعدادات قبل تنفيذ التحويل")
             } else {
@@ -725,7 +729,7 @@ class MainActivity : Activity() {
                 catalogJson = it
                 operators = validateCatalog(catalogJson)
                 storage.saveCatalogJson(catalogJson)
-                selectedOtherOperatorKey = newKey.text.toString().trim().lowercase(Locale.US)
+                selectedOtherOperatorKey = newKey.text.toString().trim().lowercase(Locale.US).replace(Regex("[^a-z0-9_-]"), "")
                 toast("أضيفت الشركة. افتح إعداداتها أعلاه لإدخال رموزها السرية.")
                 settingsSection = "others"
                 showPage("settings")
