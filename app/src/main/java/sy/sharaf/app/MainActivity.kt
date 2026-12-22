@@ -657,6 +657,46 @@ class MainActivity : Activity() {
             ))
             card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 13f, C_TEXT, false))
             card.addView(text("عمليات بانتظار التأكيد: $pending", 12f, C_MUTED, false))
+
+            val currentCredentials = settings.credentialsFor(key)
+            card.addView(label("كود الاستعلام عن رصيد هذه الشريحة"))
+            val balanceCodeInput = edit(
+                "أدخل كود USSD للاستعلام عن الرصيد",
+                false,
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            ).apply {
+                setText(currentCredentials.balanceQueryCode)
+                textDirection = View.TEXT_DIRECTION_LTR
+                gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            }
+            card.addView(balanceCodeInput, matchWrap())
+            card.addView(text(
+                "أدخل الكود الذي يزوّدك به موزع الشركة. يُحفظ بشكل مشفّر ويُستخدم للاستعلام اليدوي والتلقائي.",
+                11f, C_MUTED, false
+            ))
+            card.addView(button("حفظ كود استعلام الشريحة") {
+                val code = balanceCodeInput.text.toString().trim()
+                if (code.isBlank()) {
+                    toast("أدخل كود الاستعلام أولاً")
+                } else {
+                    val updatedCredentials = currentCredentials.copy(balanceQueryCode = code)
+                    val updatedMap = settings.operatorCredentials.toMutableMap().apply {
+                        put(key, updatedCredentials)
+                    }
+                    val updatedSettings = settings.copy(operatorCredentials = updatedMap)
+                    if (storage.saveSettings(updatedSettings)) {
+                        settings = storage.loadSettings()
+                        val savedCode = settings.credentialsFor(key).balanceQueryCode
+                        if (savedCode == code) {
+                            toast("تم حفظ كود الاستعلام مشفّراً لشريحة $title")
+                        } else {
+                            toast("لم يتم التحقق من حفظ كود الاستعلام")
+                        }
+                    } else {
+                        toast("تعذر حفظ كود الاستعلام. تحقق من إعداد التخزين الآمن.")
+                    }
+                }
+            })
             if (snapshot.responseText.isNotBlank()) {
                 card.addView(text("رد الشركة: ${snapshot.responseText}", 12f, C_MUTED, false))
             }
