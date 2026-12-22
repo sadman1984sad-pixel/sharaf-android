@@ -143,8 +143,8 @@ class ModelsTest {
     }
 
     @Test fun balanceParserReadsArabicAndWesternDigits() {
-        assertEquals(1250.5, parseBalanceAmount("رصيدك الحالي: ١٢٥٠٫٥ ليرة"), 0.0001)
-        assertEquals(52.75, parseBalanceAmount("Balance: 52.75 SYP"), 0.0001)
+        assertEquals(1250.5, parseBalanceAmount("رصيدك الحالي: ١٢٥٠٫٥ ليرة")!!, 0.0001)
+        assertEquals(52.75, parseBalanceAmount("Balance: 52.75 SYP")!!, 0.0001)
     }
 
     @Test fun csvEscapingDoublesQuotes() {
