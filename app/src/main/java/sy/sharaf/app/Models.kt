@@ -49,7 +49,8 @@ data class OperatorCredentials(
     val serviceB: String = "",
     val serviceC: String = "",
     val serviceD: String = "",
-    val serviceE: String = ""
+    val serviceE: String = "",
+    val balanceQueryCode: String = ""
 )
 
 data class AppSettings(
@@ -67,7 +68,9 @@ data class AppSettings(
     val profitValue: Double = 5.0,
     val roundingStep: Int = 1,
     val syriatelSimId: String = "",
-    val mtnSimId: String = ""
+    val mtnSimId: String = "",
+    val balanceRefreshMinutes: Int = 60,
+    val balanceAutoRefreshEnabled: Boolean = false
 )
 
 fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
