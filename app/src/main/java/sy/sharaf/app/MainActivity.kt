@@ -710,7 +710,12 @@ class MainActivity : Activity() {
         } else {
             pageBody.addView(button("حفظ إعدادات $displayName") {
                 saveOperatorSettings(operatorKey, template.text.toString(), pin.text.toString(), bin.text.toString(),
-                    distributor.text.toString(), password.text.toString(), settings.syriatelSimId, settings.mtnSimId)
+                    distributor.text.toString(), password.text.toString(),
+                    serviceB?.text?.toString() ?: currentCredentials.serviceB,
+                    serviceC?.text?.toString() ?: currentCredentials.serviceC,
+                    serviceD?.text?.toString() ?: currentCredentials.serviceD,
+                    serviceE?.text?.toString() ?: currentCredentials.serviceE,
+                    settings.syriatelSimId, settings.mtnSimId)
             })
         }
 
