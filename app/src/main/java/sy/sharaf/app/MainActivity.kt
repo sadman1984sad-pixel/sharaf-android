@@ -43,6 +43,7 @@ import androidx.work.WorkManager
 import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -1640,6 +1641,18 @@ class MainActivity : Activity() {
                 showPage("settings")
                 toast(if (availableSims.isEmpty()) "لم يعثر Android على شرائح قابلة للاتصال" else "تم تحديث قائمة الشرائح")
             } else toast("لم يتم منح إذن قراءة حالة الهاتف")
+        } else if (requestCode == REQ_BALANCE_PERMISSION) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val enableAuto = pendingBalanceAutoEnable
+            val refreshNow = pendingBalanceRefresh
+            pendingBalanceAutoEnable = false
+            pendingBalanceRefresh = false
+            if (granted) {
+                if (enableAuto) updateBalanceAutoRefresh(true)
+                else if (refreshNow) enqueueBalanceRefresh()
+            } else {
+                toast("يلزم منح إذن الاتصال المباشر لقراءة رد USSD")
+            }
         }
     }
 
