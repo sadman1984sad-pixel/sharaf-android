@@ -861,6 +861,53 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             })
         }
+        renderSimMappingSettings()
+    }
+
+    private fun renderSimMappingSettings() {
+        pageBody.addView(separator())
+        pageBody.addView(text("تحديد شرائح MTN وسيريتل", 16f, C_TEXT, true))
+        pageBody.addView(text("اختر الشريحة الفعلية لكل شركة حتى يستخدمها شرف في التحويل والاستعلام عن الرصيد.", 12f, C_MUTED, false))
+        if (Build.VERSION.SDK_INT < 23) {
+            pageBody.addView(text("اختيار الشريحة من داخل التطبيق يحتاج Android 6.0 أو أحدث؛ سيستخدم الهاتف الشريحة الافتراضية.", 12f, C_MUTED, false))
+            return
+        }
+        if (availableSims.isEmpty()) {
+            pageBody.addView(button("التعرف على شرائح الهاتف") {
+                if (checkSelfPermissionCompat(Manifest.permission.READ_PHONE_STATE)) {
+                    availableSims = getAvailableSims(this)
+                    showPage("settings")
+                } else requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_READ_PHONE)
+            })
+            return
+        }
+        val choices = listOf("الشريحة الافتراضية") + availableSims.map { it.label }
+        val mtnSpinner = spinner(choices)
+        val syriatelSpinner = spinner(choices)
+        val mtnIndex = availableSims.indexOfFirst { it.id == settings.mtnSimId }
+        val syriatelIndex = availableSims.indexOfFirst { it.id == settings.syriatelSimId }
+        mtnSpinner.setSelection(if (mtnIndex < 0) 0 else mtnIndex + 1)
+        syriatelSpinner.setSelection(if (syriatelIndex < 0) 0 else syriatelIndex + 1)
+        pageBody.addView(label("الشريحة المخصصة لشركة MTN"))
+        pageBody.addView(mtnSpinner, matchWrap())
+        pageBody.addView(label("الشريحة المخصصة لشركة سيريتل"))
+        pageBody.addView(syriatelSpinner, matchWrap())
+        pageBody.addView(button("حفظ تعيين الشرائح") {
+            val mtnId = if (mtnSpinner.selectedItemPosition == 0) "" else availableSims.getOrNull(mtnSpinner.selectedItemPosition - 1)?.id.orEmpty()
+            val syriatelId = if (syriatelSpinner.selectedItemPosition == 0) "" else availableSims.getOrNull(syriatelSpinner.selectedItemPosition - 1)?.id.orEmpty()
+            val updated = settings.copy(mtnSimId = mtnId, syriatelSimId = syriatelId)
+            val saved = storage.saveSettings(updated)
+            val restored = storage.loadSettings()
+            if (saved && restored.mtnSimId == mtnId && restored.syriatelSimId == syriatelId) {
+                settings = restored
+                scheduleBalanceRefresh()
+                toast("تم حفظ تعيين الشريحتين")
+            } else toast("تعذر حفظ تعيين الشرائح")
+        })
+        pageBody.addView(button("تحديث قائمة الشرائح") {
+            availableSims = getAvailableSims(this)
+            showPage("settings")
+        })
     }
 
     private fun renderOperatorSettings(operatorKey: String) {
