@@ -814,6 +814,20 @@ class MainActivity : Activity() {
         )
         val expectedCredentials = OperatorCredentials(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
         val saved = storage.saveSettings(settings)
+        if (!saved && hasSecrets && !storage.isLegacySecretStorageEnabled()) {
+            AlertDialog.Builder(this)
+                .setTitle("تعذر استخدام Android Keystore")
+                .setMessage("لم يستطع هذا الجهاز حفظ بيانات الشركة عبر مخزن مفاتيح Android. يمكن استخدام تخزين محلي مشفر داخل مساحة التطبيق الخاصة كبديل، لكن حمايته أقل. هل توافق على تفعيله لهذا الجهاز؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("موافقة وحفظ") { _, _ ->
+                    if (storage.enableLegacySecretStorage()) {
+                        saveOperatorSettings(operatorKey, template, pin, bin, distributor, password,
+                            serviceB, serviceC, serviceD, serviceE, syriatelSimId, mtnSimId, true)
+                    } else toast("تعذر تفعيل التخزين المحلي المشفر")
+                }
+                .show()
+            return
+        }
         val restored = storage.loadSettings()
         val templateVerified = when (operatorKey) {
             OperatorType.SYRIATEL.key -> restored.syriatelTemplate == syriatelTemplate
@@ -1167,7 +1181,7 @@ class MainActivity : Activity() {
         return field
     }
 
-    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = SafeEditText(this).apply {
+    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = EditText(this).apply {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
