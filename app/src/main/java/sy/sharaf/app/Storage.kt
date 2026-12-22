@@ -51,6 +51,11 @@ class LocalStorage(context: Context) {
             mapOf("mtn" to legacy, "syriatel" to legacy)
         } else storedByOperator
 
+        val legacyProfitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT"
+        val legacyProfitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0
+        val migratedProfitPercent = if (legacyProfitType == "PERCENT") legacyProfitValue else 5.0
+
         return AppSettings(
             syriatelTemplate = prefs.getString("syriatel_tpl", "") ?: "",
             mtnTemplate = prefs.getString("mtn_tpl", "") ?: "",
@@ -61,8 +66,12 @@ class LocalStorage(context: Context) {
             distributorPassword = "",
             operatorCredentials = migrated,
             usdRate = prefs.getString("usd_rate", "0")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
-            profitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT",
-            profitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0,
+            profitType = "PERCENT",
+            profitValue = migratedProfitPercent,
+            mtnProfitPercent = prefs.getString("mtn_profit_percent", null)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it in 0.0..1000.0 } ?: migratedProfitPercent,
+            syriatelProfitPercent = prefs.getString("syriatel_profit_percent", null)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it in 0.0..1000.0 } ?: migratedProfitPercent,
             roundingStep = prefs.getInt("rounding_step", 1).coerceIn(0, 100000),
             syriatelSimId = prefs.getString("syriatel_sim_id", "") ?: "",
             mtnSimId = prefs.getString("mtn_sim_id", "") ?: "",
@@ -82,8 +91,10 @@ class LocalStorage(context: Context) {
             .putString("syriatel_tpl", s.syriatelTemplate)
             .putString("mtn_tpl", s.mtnTemplate)
             .putString("usd_rate", s.usdRate.toString())
-            .putString("profit_type", s.profitType)
-            .putString("profit_value", s.profitValue.toString())
+            .putString("profit_type", "PERCENT")
+            .putString("profit_value", s.mtnProfitPercent.toString())
+            .putString("mtn_profit_percent", s.mtnProfitPercent.toString())
+            .putString("syriatel_profit_percent", s.syriatelProfitPercent.toString())
             .putInt("rounding_step", s.roundingStep)
             .putString("syriatel_sim_id", s.syriatelSimId)
             .putString("mtn_sim_id", s.mtnSimId)
