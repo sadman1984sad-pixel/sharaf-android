@@ -93,6 +93,12 @@ class ModelsTest {
         assertEquals("*2*{PHONE}*{AMOUNT}#", parsed.values.first().ussdTemplate)
     }
 
+    @Test fun mtnCatalogIncludesProvidedDenominationSet() {
+        val expected = listOf(10, 12, 15, 20, 25, 30, 35, 40, 50, 60, 70, 85, 100, 170, 200, 280, 360, 400, 500, 600, 750, 1000, 1500, 2000, 2500, 3000, 5000).map { it.toDouble() }
+        val mtn = validateCatalog(DEFAULT_CATALOG_JSON).values.first { it.type.key == "mtn" }
+        assertEquals(expected, mtn.denominations.map { it.units })
+    }
+
     @Test fun syriatelDealerShortcutsMatchProvidedTemplates() {
         val credentials = OperatorCredentials(serviceB = "BVAL", serviceC = "CVAL", serviceD = "DVAL", serviceE = "EVAL")
         assertEquals("*150*1*CVAL*1*EVAL*DVAL*DVAL#", buildSyriatelServiceCode("credit", credentials))
