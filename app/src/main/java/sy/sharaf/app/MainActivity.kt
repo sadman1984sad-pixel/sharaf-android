@@ -79,6 +79,7 @@ class MainActivity : Activity() {
     private var historyToDate = ""
     private var historyFilteredRecords: List<TransferRecord> = emptyList()
     private var pendingBalanceRefresh = false
+    private var pendingBalanceAutoEnable = false
     private var currentPage = ""
     private val navigationStack = mutableListOf<NavigationSnapshot>()
     private var settingsSection = "general"
@@ -664,6 +665,119 @@ class MainActivity : Activity() {
         records = records.map { if (it.id == id) it.copy(status = status) else it }
         storage.saveRecords(records)
         showPage("history")
+    }
+
+    private fun renderBalances() {
+        pageBody.addView(text("أرصدة الشرائح والمحاسبة", 19f, C_TEXT, true))
+        pageBody.addView(text("يعرض شرف آخر رد وصل من شبكة كل شركة، وإجمالي الرصيد الذي حوّلته العمليات الناجحة المسجلة داخل التطبيق.", 12f, C_MUTED, false))
+
+        fun addCarrierCard(key: String, title: String) {
+            val snapshot = storage.loadBalanceSnapshot(key)
+            val transferred = records.filter { it.operator.key == key && it.status == TransferStatus.SUCCEEDED }.sumOf { it.units }
+            val pending = records.count { it.operator.key == key && it.status == TransferStatus.PENDING }
+            val card = cardColumn()
+            card.addView(text(title, 17f, C_TEXT, true))
+            card.addView(text(
+                snapshot.amount?.let { "الرصيد المستخرج من رد الشبكة: ${formatPlainNumber(it)}" }
+                    ?: "الرصيد الرقمي: لم يُستخرج بعد",
+                15f, C_BLUE, true
+            ))
+            card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 13f, C_TEXT, false))
+            card.addView(text("عمليات بانتظار التأكيد: $pending", 12f, C_MUTED, false))
+            if (snapshot.responseText.isNotBlank()) {
+                card.addView(text("رد الشركة: ${snapshot.responseText}", 12f, C_MUTED, false))
+            }
+            if (snapshot.updatedAt > 0L) {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(snapshot.updatedAt))
+                card.addView(text("آخر استعلام ناجح: $stamp", 11f, C_MUTED, false))
+            } else {
+                card.addView(text("لم يصل استعلام ناجح بعد", 11f, C_MUTED, false))
+            }
+            if (snapshot.error.isNotBlank()) {
+                card.addView(text("حالة الاستعلام: ${snapshot.error}", 12f, Color.rgb(235, 165, 90), false))
+            }
+            pageBody.addView(card)
+        }
+        addCarrierCard(OperatorType.MTN.key, "رصيد شريحة MTN")
+        addCarrierCard(OperatorType.SYRIATEL.key, "رصيد شريحة سيريتل")
+
+        pageBody.addView(separator())
+        pageBody.addView(text("تحديث الأرصدة تلقائياً", 16f, C_TEXT, true))
+        val intervalValues = listOf(15, 30, 60, 120, 360, 720, 1440)
+        val intervalLabels = listOf("كل 15 دقيقة (أدنى مدة للنظام)", "كل 30 دقيقة", "كل ساعة", "كل ساعتين", "كل 6 ساعات", "كل 12 ساعة", "كل 24 ساعة")
+        val intervalSpinner = spinner(intervalLabels)
+        val selected = intervalValues.indexOf(settings.balanceRefreshMinutes).let { if (it < 0) 2 else it }
+        intervalSpinner.setSelection(selected)
+        pageBody.addView(label("الفترة بين الاستعلامات"))
+        pageBody.addView(intervalSpinner, matchWrap())
+        pageBody.addView(button("حفظ فترة التحديث") {
+            val minutes = intervalValues.getOrElse(intervalSpinner.selectedItemPosition) { 60 }
+            val updated = settings.copy(balanceRefreshMinutes = minutes)
+            if (storage.saveSettings(updated)) {
+                settings = storage.loadSettings()
+                scheduleBalanceRefresh()
+                toast("تم حفظ فترة التحديث")
+            } else toast("تعذر حفظ فترة التحديث")
+        })
+        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف التحديث التلقائي" else "تفعيل التحديث التلقائي") {
+            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                pendingBalanceAutoEnable = true
+                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
+            } else {
+                updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
+            }
+        })
+        pageBody.addView(button("استعلام عن الشريحتين الآن") {
+            if (Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                pendingBalanceRefresh = true
+                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
+            } else {
+                enqueueBalanceRefresh()
+            }
+        })
+        pageBody.addView(text(
+            if (Build.VERSION.SDK_INT >= 26)
+                "يتطلب الاستعلام التلقائي Android 8.0 أو أحدث، وإذن الاتصال، وكود استعلام معتمداً وشريحة محددة لكل شركة. قد يؤخر Android التنفيذ في وضع توفير الطاقة."
+            else
+                "هذا الهاتف لا يدعم قراءة رد USSD في الخلفية. يمكن استخدام كود الاستعلام يدوياً من تطبيق الهاتف.",
+            11f, C_MUTED, false
+        ))
+        pageBody.addView(text("ملاحظة: إجمالي التحويلات يعتمد على العمليات التي أكدت نجاحها داخل سجل شرف فقط؛ التحويلات الخارجية لا تُضاف تلقائياً دون سجل من شركة الاتصالات.", 11f, C_MUTED, false))
+    }
+
+    private fun updateBalanceAutoRefresh(enabled: Boolean) {
+        val updated = settings.copy(balanceAutoRefreshEnabled = enabled)
+        if (!storage.saveSettings(updated)) {
+            toast("تعذر حفظ إعداد التحديث التلقائي")
+            return
+        }
+        settings = storage.loadSettings()
+        scheduleBalanceRefresh()
+        toast(if (enabled) "تم تفعيل التحديث الدوري للأرصدة" else "تم إيقاف التحديث الدوري")
+        showPage("balances")
+    }
+
+    private fun scheduleBalanceRefresh() {
+        val workManager = WorkManager.getInstance(this)
+        if (!settings.balanceAutoRefreshEnabled) {
+            workManager.cancelUniqueWork(BALANCE_WORK_NAME)
+            return
+        }
+        val minutes = settings.balanceRefreshMinutes.coerceIn(15, 1440)
+        val request = PeriodicWorkRequestBuilder<UssdBalanceWorker>(minutes.toLong(), TimeUnit.MINUTES).build()
+        workManager.enqueueUniquePeriodicWork(BALANCE_WORK_NAME, ExistingPeriodicWorkPolicy.REPLACE, request)
+    }
+
+    private fun enqueueBalanceRefresh() {
+        val request = OneTimeWorkRequestBuilder<UssdBalanceWorker>().build()
+        WorkManager.getInstance(this).enqueueUniqueWork(
+            "$BALANCE_WORK_NAME-manual",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+        toast("بدأ شرف الاستعلام عن الأرصدة. افتح الصفحة مجدداً لعرض آخر رد وصل.")
     }
 
     private fun renderCustomers() {
