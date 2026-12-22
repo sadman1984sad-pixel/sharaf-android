@@ -71,6 +71,28 @@ class ModelsTest {
         assertEquals("*1*0931234567*5*p*b*d*w#", code)
     }
 
+    @Test fun carrierCredentialsRemainIndependent() {
+        val settings = AppSettings(operatorCredentials = mapOf(
+            "mtn" to OperatorCredentials(pin = "1111", binCode = "mtn-bin", distributorCode = "mtn-dist", distributorPassword = "mtn-pass"),
+            "syriatel" to OperatorCredentials(pin = "2222", binCode = "sy-bin", distributorCode = "sy-dist", distributorPassword = "sy-pass")
+        ))
+        assertEquals("1111", settings.credentialsFor("mtn").pin)
+        assertEquals("2222", settings.credentialsFor("syriatel").pin)
+        assertEquals("", settings.credentialsFor("alwafa").pin)
+    }
+
+    @Test fun legacyCredentialsRemainAvailableBeforeMigration() {
+        val settings = AppSettings(pin = "1234", binCode = "B", distributorCode = "D", distributorPassword = "P")
+        assertEquals(OperatorCredentials("1234", "B", "D", "P"), settings.credentialsFor("mtn"))
+    }
+
+    @Test fun updatesOnlySelectedOperatorsUssdTemplate() {
+        val initial = """{"operators":{"alwafa":{"name":"الوفاء","prefixes":["097"],"price_currency":"SYP_NEW","denominations":[{"units":10,"price":9}],"ussd_template":"*1#"}}}"""
+        val updated = updateOperatorTemplate(initial, "alwafa", "*2*{PHONE}*{AMOUNT}#")
+        val parsed = validateCatalog(updated)
+        assertEquals("*2*{PHONE}*{AMOUNT}#", parsed.values.first().ussdTemplate)
+    }
+
     @Test fun csvEscapingDoublesQuotes() {
         assertEquals("\"a,\"\"b\"\"\"", csvEscape("a,\"b\""))
     }
