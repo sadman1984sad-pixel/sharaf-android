@@ -40,6 +40,7 @@ class LocalStorage(context: Context) {
                     "serviceC" -> current.copy(serviceC = allSecrets[secretKey].orEmpty())
                     "serviceD" -> current.copy(serviceD = allSecrets[secretKey].orEmpty())
                     "serviceE" -> current.copy(serviceE = allSecrets[secretKey].orEmpty())
+                    "balanceQueryCode" -> current.copy(balanceQueryCode = allSecrets[secretKey].orEmpty())
                     else -> current
                 }
             }
@@ -64,7 +65,9 @@ class LocalStorage(context: Context) {
             profitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0,
             roundingStep = prefs.getInt("rounding_step", 1).coerceIn(0, 100000),
             syriatelSimId = prefs.getString("syriatel_sim_id", "") ?: "",
-            mtnSimId = prefs.getString("mtn_sim_id", "") ?: ""
+            mtnSimId = prefs.getString("mtn_sim_id", "") ?: "",
+            balanceRefreshMinutes = prefs.getInt("balance_refresh_minutes", 60).coerceIn(15, 1440),
+            balanceAutoRefreshEnabled = prefs.getBoolean("balance_auto_refresh_enabled", false)
         )
     }
 
@@ -84,6 +87,8 @@ class LocalStorage(context: Context) {
             .putInt("rounding_step", s.roundingStep)
             .putString("syriatel_sim_id", s.syriatelSimId)
             .putString("mtn_sim_id", s.mtnSimId)
+            .putInt("balance_refresh_minutes", s.balanceRefreshMinutes.coerceIn(15, 1440))
+            .putBoolean("balance_auto_refresh_enabled", s.balanceAutoRefreshEnabled)
             .commit()
         val secrets = linkedMapOf(
             "pin" to s.pin,
@@ -101,6 +106,7 @@ class LocalStorage(context: Context) {
             secrets["operator.$safeKey.serviceC"] = credentials.serviceC
             secrets["operator.$safeKey.serviceD"] = credentials.serviceD
             secrets["operator.$safeKey.serviceE"] = credentials.serviceE
+            secrets["operator.$safeKey.balanceQueryCode"] = credentials.balanceQueryCode
         }
         val secretSaved = secureSecrets.write(secrets)
         return generalSaved && secretSaved
@@ -118,7 +124,33 @@ class LocalStorage(context: Context) {
     fun saveCatalogLastUpdate(timestamp: Long) { prefs.edit().putLong("catalog_last_update", timestamp).commit() }
     fun loadRecords(): List<TransferRecord> = deserializeRecords(prefs.getString("transfer_records", "") ?: "")
     fun saveRecords(records: List<TransferRecord>) {
-        prefs.edit().putString("transfer_records", serializeRecords(records)).apply()
+        prefs.edit().putString("transfer_records", serializeRecords(records)).commit()
+    }
+
+    fun loadCustomers(): List<Customer> = deserializeCustomers(prefs.getString("customers_json", "[]") ?: "[]")
+    fun saveCustomers(customers: List<Customer>): Boolean {
+        val json = serializeCustomers(customers)
+        val saved = prefs.edit().putString("customers_json", json).commit()
+        return saved && loadCustomers() == deserializeCustomers(json)
+    }
+
+    fun loadBalanceSnapshot(operatorKey: String): BalanceSnapshot {
+        return BalanceSnapshot(
+            operatorKey = operatorKey,
+            responseText = prefs.getString("balance.$operatorKey.response", "") ?: "",
+            amount = prefs.getString("balance.$operatorKey.amount", "")?.toDoubleOrNull(),
+            updatedAt = prefs.getLong("balance.$operatorKey.updated_at", 0L),
+            error = prefs.getString("balance.$operatorKey.error", "") ?: ""
+        )
+    }
+
+    fun saveBalanceSnapshot(snapshot: BalanceSnapshot): Boolean {
+        return prefs.edit()
+            .putString("balance.${snapshot.operatorKey}.response", snapshot.responseText)
+            .putString("balance.${snapshot.operatorKey}.amount", snapshot.amount?.toString() ?: "")
+            .putLong("balance.${snapshot.operatorKey}.updated_at", snapshot.updatedAt)
+            .putString("balance.${snapshot.operatorKey}.error", snapshot.error)
+            .commit()
     }
 }
 
