@@ -5,9 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Runs configured balance queries and stores only confirmed network responses. */
 class UssdBalanceWorker(
@@ -37,17 +34,18 @@ class UssdBalanceWorker(
         var successful = 0
         operators.forEach { (key, savedSimId, code) ->
             if (code.isBlank()) {
-                storage.saveBalanceSnapshot(BalanceSnapshot(key, error = "لم يتم إدخال كود الاستعلام"))
+                val previous = storage.loadBalanceSnapshot(key)
+                storage.saveBalanceSnapshot(previous.copy(error = "لم يتم إدخال كود الاستعلام"))
                 return@forEach
             }
             val subscriptionId = subscriptionIdFromSimId(savedSimId)
             if (subscriptionId < 0) {
-                storage.saveBalanceSnapshot(BalanceSnapshot(key, error = "حدد الشريحة الخاصة بهذه الشركة من الإعدادات أولاً"))
+                val previous = storage.loadBalanceSnapshot(key)
+                storage.saveBalanceSnapshot(previous.copy(error = "حدد الشريحة الخاصة بهذه الشركة من الإعدادات أولاً"))
                 return@forEach
             }
             try {
                 val response = UssdApi26.query(applicationContext, subscriptionId, code)
-                val previous = storage.loadBalanceSnapshot(key)
                 storage.saveBalanceSnapshot(
                     BalanceSnapshot(
                         operatorKey = key,
@@ -59,17 +57,19 @@ class UssdBalanceWorker(
                 )
                 successful++
             } catch (error: SecurityException) {
-                storage.saveBalanceSnapshot(BalanceSnapshot(key, error = "صلاحية الاتصال غير متاحة"))
+                val previous = storage.loadBalanceSnapshot(key)
+                storage.saveBalanceSnapshot(previous.copy(error = "صلاحية الاتصال غير متاحة"))
             } catch (error: Exception) {
-                storage.saveBalanceSnapshot(BalanceSnapshot(key, error = error.message ?: "تعذر الاستعلام عن الرصيد"))
+                val previous = storage.loadBalanceSnapshot(key)
+                storage.saveBalanceSnapshot(previous.copy(error = error.message ?: "تعذر الاستعلام عن الرصيد"))
             }
         }
         return if (successful > 0) Result.success() else Result.success()
     }
 
     private fun saveUnsupported(storage: LocalStorage, key: String) {
-        storage.saveBalanceSnapshot(BalanceSnapshot(
-            operatorKey = key,
+        val previous = storage.loadBalanceSnapshot(key)
+        storage.saveBalanceSnapshot(previous.copy(
             error = "هذا الإصدار من Android لا يتيح قراءة رد USSD في الخلفية. استخدم الاستعلام اليدوي من شاشة الاتصال."
         ))
     }
