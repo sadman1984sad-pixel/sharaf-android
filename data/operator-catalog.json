@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "note": "Sharaf-maintained denomination feed. Values originate from the app owner's supplied MTN denomination list; this is not an official live MTN API.",
+  "operators": {
+    "mtn": {
+      "price_currency": "USD",
+      "denominations": [
+        {
+          "units": 10,
+          "price": 0.08
+        },
+        {
+          "units": 12,
+          "price": 0.1
+        },
+        {
+          "units": 15,
+          "price": 0.12
+        },
+        {
+          "units": 20,
+          "price": 0.17
+        },
+        {
+          "units": 25,
+          "price": 0.21
+        },
+        {
+          "units": 30,
+          "price": 0.25
+        },
+        {
+          "units": 35,
+          "price": 0.29
+        },
+        {
+          "units": 40,
+          "price": 0.33
+        },
+        {
+          "units": 50,
+          "price": 0.41
+        },
+        {
+          "units": 60,
+          "price": 0.5
+        },
+        {
+          "units": 70,
+          "price": 0.58
+        },
+        {
+          "units": 85,
+          "price": 0.7
+        },
+        {
+          "units": 100,
+          "price": 0.83
+        },
+        {
+          "units": 170,
+          "price": 1.41
+        },
+        {
+          "units": 200,
+          "price": 1.66
+        },
+        {
+          "units": 280,
+          "price": 2.32
+        },
+        {
+          "units": 360,
+          "price": 2.98
+        },
+        {
+          "units": 400,
+          "price": 3.31
+        },
+        {
+          "units": 500,
+          "price": 4.14
+        },
+        {
+          "units": 600,
+          "price": 4.97
+        },
+        {
+          "units": 750,
+          "price": 6.21
+        },
+        {
+          "units": 1000,
+          "price": 8.28
+        },
+        {
+          "units": 1500,
+          "price": 12.42
+        },
+        {
+          "units": 2000,
+          "price": 16.57
+        },
+        {
+          "units": 2500,
+          "price": 20.71
+        },
+        {
+          "units": 3000,
+          "price": 24.85
+        },
+        {
+          "units": 5000,
+          "price": 41.41
+        }
+      ]
+    }
+  }
+}

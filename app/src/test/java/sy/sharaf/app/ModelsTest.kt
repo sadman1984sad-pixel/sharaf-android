@@ -71,6 +71,55 @@ class ModelsTest {
         assertEquals("*1*0931234567*5*p*b*d*w#", code)
     }
 
+    @Test fun carrierCredentialsRemainIndependent() {
+        val settings = AppSettings(operatorCredentials = mapOf(
+            "mtn" to OperatorCredentials(pin = "1111", binCode = "mtn-bin", distributorCode = "mtn-dist", distributorPassword = "mtn-pass"),
+            "syriatel" to OperatorCredentials(pin = "2222", binCode = "sy-bin", distributorCode = "sy-dist", distributorPassword = "sy-pass")
+        ))
+        assertEquals("1111", settings.credentialsFor("mtn").pin)
+        assertEquals("2222", settings.credentialsFor("syriatel").pin)
+        assertEquals("", settings.credentialsFor("alwafa").pin)
+    }
+
+    @Test fun legacyCredentialsRemainAvailableBeforeMigration() {
+        val settings = AppSettings(pin = "1234", binCode = "B", distributorCode = "D", distributorPassword = "P")
+        assertEquals(OperatorCredentials("1234", "B", "D", "P"), settings.credentialsFor("mtn"))
+    }
+
+    @Test fun updatesOnlySelectedOperatorsUssdTemplate() {
+        val initial = """{"operators":{"alwafa":{"name":"الوفاء","prefixes":["097"],"price_currency":"SYP_NEW","denominations":[{"units":10,"price":9}],"ussd_template":"*1#"}}}"""
+        val updated = updateOperatorTemplate(initial, "alwafa", "*2*{PHONE}*{AMOUNT}#")
+        val parsed = validateCatalog(updated)
+        assertEquals("*2*{PHONE}*{AMOUNT}#", parsed.values.first().ussdTemplate)
+    }
+
+    @Test fun mtnCatalogIncludesProvidedDenominationSet() {
+        val expected = listOf(10, 12, 15, 20, 25, 30, 35, 40, 50, 60, 70, 85, 100, 170, 200, 280, 360, 400, 500, 600, 750, 1000, 1500, 2000, 2500, 3000, 5000).map { it.toDouble() }
+        val mtn = validateCatalog(DEFAULT_CATALOG_JSON).values.first { it.type.key == "mtn" }
+        assertEquals(expected, mtn.denominations.map { it.units })
+    }
+
+    @Test fun syriatelDealerShortcutsMatchProvidedTemplates() {
+        val credentials = OperatorCredentials(serviceB = "BVAL", serviceC = "CVAL", serviceD = "DVAL", serviceE = "EVAL")
+        assertEquals("*150*1*CVAL*1*EVAL*DVAL*DVAL#", buildSyriatelServiceCode("credit", credentials))
+        assertEquals("*150*2*BVAL*CVAL*1#", buildSyriatelServiceCode("balance", credentials))
+        assertEquals("*150*4*BVAL*CVAL*1234*1234#", buildSyriatelServiceCode("change_pin", credentials, "1234"))
+    }
+
+    @Test fun syriatelShortcutsRequireConfiguredPlaceholders() {
+        assertThrows(IllegalArgumentException::class.java) {
+            buildSyriatelServiceCode("balance", OperatorCredentials(serviceB = "BVAL"))
+        }
+    }
+
+    @Test fun remoteDenominationMergeKeepsCustomOperators() {
+        val local = """{"operators":{"mtn":{"name":"MTN","prefixes":["094"],"price_currency":"USD","denominations":[{"units":10,"price":1}]},"custom":{"name":"Custom","prefixes":["097"],"price_currency":"SYP_NEW","denominations":[{"units":5,"price":4}]}}}"""
+        val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":12,"price":2}]}}}"""
+        val merged = validateCatalog(mergeRemoteDenominations(local, remote))
+        assertEquals(listOf(12.0), merged.values.first { it.type.key == "mtn" }.denominations.map { it.units })
+        assertEquals("custom", merged.values.first { it.name == "Custom" }.type.key)
+    }
+
     @Test fun csvEscapingDoublesQuotes() {
         assertEquals("\"a,\"\"b\"\"\"", csvEscape("a,\"b\""))
     }

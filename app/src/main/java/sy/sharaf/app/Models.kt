@@ -40,13 +40,27 @@ data class OperatorData(
     val ussdTemplate: String = ""
 )
 
-data class AppSettings(
-    val syriatelTemplate: String = "",
-    val mtnTemplate: String = "",
+data class OperatorCredentials(
     val pin: String = "",
     val binCode: String = "",
     val distributorCode: String = "",
     val distributorPassword: String = "",
+    // User-configured Syriatel dealer USSD placeholders, stored separately from standard credentials.
+    val serviceB: String = "",
+    val serviceC: String = "",
+    val serviceD: String = "",
+    val serviceE: String = ""
+)
+
+data class AppSettings(
+    val syriatelTemplate: String = "",
+    val mtnTemplate: String = "",
+    // Legacy shared fields retained only to migrate existing installations safely.
+    val pin: String = "",
+    val binCode: String = "",
+    val distributorCode: String = "",
+    val distributorPassword: String = "",
+    val operatorCredentials: Map<String, OperatorCredentials> = emptyMap(),
     // Zero means the user has not supplied a verified exchange rate yet.
     val usdRate: Double = 0.0,
     val profitType: String = "PERCENT",
@@ -55,6 +69,13 @@ data class AppSettings(
     val syriatelSimId: String = "",
     val mtnSimId: String = ""
 )
+
+fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
+    operatorCredentials[operatorKey] ?: if (operatorCredentials.isEmpty()) {
+        OperatorCredentials(pin, binCode, distributorCode, distributorPassword)
+    } else {
+        OperatorCredentials()
+    }
 
 data class TransferRecord(
     val id: Long,
@@ -133,6 +154,52 @@ fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: St
         .replace("{DISTRIBUTOR}", distributorCode)
         .replace("{PASSWORD}", distributorPassword)
         .trim()
+}
+
+/** Builds the three Syriatel dealer-service codes supplied by the app owner. */
+fun buildSyriatelServiceCode(action: String, credentials: OperatorCredentials, newPin: String = ""): String {
+    fun required(value: String, key: String): String {
+        require(value.isNotBlank()) { "أدخل قيمة $key في إعدادات سيريتل أولاً" }
+        require(value.none { it.isWhitespace() } && !value.contains("*") && !value.contains("#")) { "قيمة $key غير صالحة" }
+        return value
+    }
+    return when (action) {
+        "credit" -> "*150*1*${required(credentials.serviceC, "C")}*1*${required(credentials.serviceE, "E")}*${required(credentials.serviceD, "D")}*${required(credentials.serviceD, "D")}#"
+        "balance" -> "*150*2*${required(credentials.serviceB, "B")}*${required(credentials.serviceC, "C")}*1#"
+        "change_pin" -> {
+            val pin = newPin.trim()
+            require(pin.isNotBlank() && pin.all { it.isDigit() } && pin.length <= 12) { "أدخل رمزاً سرياً جديداً من أرقام فقط (حتى 12 رقماً)" }
+            "*150*4*${required(credentials.serviceB, "B")}*${required(credentials.serviceC, "C")}*$pin*$pin#"
+        }
+        else -> throw IllegalArgumentException("خدمة سيريتل غير معروفة")
+    }
+}
+
+/** Merge remote carrier denomination data while preserving user-created operators and local templates. */
+fun mergeRemoteDenominations(localJson: String, remoteJson: String): String {
+    val localRoot = JSONObject(localJson)
+    val remoteRoot = JSONObject(remoteJson)
+    val localOperators = localRoot.getJSONObject("operators")
+    val remoteOperators = remoteRoot.getJSONObject("operators")
+    val keys = remoteOperators.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        if (!localOperators.has(key)) continue
+        val remoteOperator = remoteOperators.getJSONObject(key)
+        val remoteDenominations = remoteOperator.optJSONArray("denominations") ?: continue
+        val localOperator = localOperators.getJSONObject(key)
+        localOperator.put("denominations", JSONArray(remoteDenominations.toString()))
+        val currency = remoteOperator.optString("price_currency", "")
+        if (currency.isNotBlank()) localOperator.put("price_currency", currency)
+    }
+    return localRoot.toString(2)
+}
+
+fun updateOperatorTemplate(jsonText: String, operatorKey: String, template: String): String {
+    val root = JSONObject(jsonText)
+    val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
+    operator.put("ussd_template", template.trim())
+    return root.toString(2)
 }
 
 fun validateCatalog(jsonText: String): Map<OperatorType, OperatorData> {
