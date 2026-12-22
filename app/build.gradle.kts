@@ -11,8 +11,8 @@ android {
         applicationId = "sy.sharaf.app"
         minSdk = 16
         targetSdk = 28
-        versionCode = 3
-        versionName = "1.2-tabs-shortcuts"
+        versionCode = 4
+        versionName = "1.3-carrier-settings"
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
 
