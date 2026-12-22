@@ -433,7 +433,7 @@ class MainActivity : Activity() {
         // Carrier-published interactive transfer menus are safe fallbacks when a reseller template is not configured.
         val template = when (op.type.key) {
             OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*1233#" }
-            OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*181#" }
+            OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> op.ussdTemplate
         }
         val credentials = settings.credentialsFor(op.type.key)
@@ -619,13 +619,13 @@ class MainActivity : Activity() {
         val currentCredentials = settings.credentialsFor(operatorKey)
         val templateValue = when (operatorKey) {
             OperatorType.SYRIATEL.key -> settings.syriatelTemplate
-            OperatorType.MTN.key -> settings.mtnTemplate
+            OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> operator.ussdTemplate
         }
         val template = settingField("قالب كود التحويل الكامل (USSD)", templateValue, false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         pageBody.addView(text(
-            if (operatorKey == OperatorType.MTN.key) "اترك القالب فارغاً لاستخدام قائمة MTN التفاعلية *181#، أو أدخل قالب الموزع الخاص بك."
+            if (operatorKey == OperatorType.MTN.key) "القالب الافتراضي: *150*{PIN}*{PHONE}*{AMOUNT}# — يملأ شرف الرقم السري ورقم الزبون وفئة التحويل من بياناتك."
             else if (operatorKey == OperatorType.SYRIATEL.key) "اترك القالب فارغاً لاستخدام خدمة إهداء الرصيد *1233#، أو أدخل قالب الموزع الخاص بك."
             else "يمكنك لصق قالب الشركة الكامل. استخدم المتغيرات كما هي ليضع التطبيق بيانات التحويل تلقائياً:",
             11f, C_MUTED, false))
