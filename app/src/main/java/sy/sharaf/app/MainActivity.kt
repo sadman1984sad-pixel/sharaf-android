@@ -666,7 +666,7 @@ class MainActivity : Activity() {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             ).apply {
                 setText(currentCredentials.balanceQueryCode)
-                textDirection = View.TEXT_DIRECTION_LTR
+                setTextDirectionCompat(this, false)
                 gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
             }
             card.addView(balanceCodeInput, matchWrap())
