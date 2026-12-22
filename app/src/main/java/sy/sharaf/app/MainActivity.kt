@@ -874,7 +874,8 @@ class MainActivity : Activity() {
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ") { _, _ ->
                 runCatching {
-                    customers = addOrUpdateCustomer(customers, name.text.toString(), phone.text.toString())
+                    val existingBase = if (existing == null) customers else customers.filterNot { it.phone == existing.phone }
+                    customers = addOrUpdateCustomer(existingBase, name.text.toString(), phone.text.toString())
                     check(storage.saveCustomers(customers)) { "تعذر حفظ دليل الزبائن" }
                 }.onSuccess {
                     toast("تم حفظ بيانات الزبون")
@@ -1152,7 +1153,7 @@ class MainActivity : Activity() {
         }
 
         if (isBuiltInCarrier) {
-            pageBody.addView(button("إعدادات القالب والأكواد الإضافية") {
+            pageBody.addView(button("إعدادات الأكواد المتقدمة والاستعلام عن الرصيد") {
                 advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }, matchWrap())
             pageBody.addView(advanced, matchWrap())
