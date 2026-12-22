@@ -150,7 +150,8 @@ data class TransferRecord(
     val baseCostSyp: Double,
     val profitSyp: Double,
     val finalPriceSyp: Double,
-    val status: TransferStatus = TransferStatus.PENDING
+    val status: TransferStatus = TransferStatus.PENDING,
+    val note: String = ""
 )
 
 fun formatPlainNumber(value: Double): String {
@@ -425,6 +426,7 @@ fun serializeRecords(records: List<TransferRecord>): String {
             put("profitSyp", r.profitSyp)
             put("finalPriceSyp", r.finalPriceSyp)
             put("status", r.status.key)
+            put("note", r.note)
         })
     }
     return arr.toString()
@@ -447,7 +449,8 @@ fun deserializeRecords(jsonText: String): List<TransferRecord> {
                 dateTimeText = o.optString("dateTimeText"), phone = o.optString("phone"),
                 operator = operator, units = o.getDouble("units"),
                 baseCostSyp = o.getDouble("baseCostSyp"), profitSyp = o.getDouble("profitSyp"),
-                finalPriceSyp = o.getDouble("finalPriceSyp"), status = status
+                finalPriceSyp = o.getDouble("finalPriceSyp"), status = status,
+                note = o.optString("note", "")
             )
         }.sortedByDescending { it.timestamp }
     }.getOrDefault(emptyList())
