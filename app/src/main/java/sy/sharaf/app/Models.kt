@@ -77,6 +77,66 @@ fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
         OperatorCredentials()
     }
 
+data class Customer(val name: String, val phone: String) {
+    val id: String get() = phone
+}
+
+data class BalanceSnapshot(
+    val operatorKey: String,
+    val responseText: String = "",
+    val amount: Double? = null,
+    val updatedAt: Long = 0L,
+    val error: String = ""
+)
+
+fun normalizeDigits(value: String): String = value.map { ch ->
+    when (ch) {
+        in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
+        in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
+        else -> ch
+    }
+}.joinToString("")
+
+fun parseBalanceAmount(response: String): Double? {
+    val normalized = normalizeDigits(response).replace('٫', '.').replace('،', ',')
+    val balanceLabel = Regex("(?i)(?:رصيد(?:ك)?(?:\\\\s+الحالي)?|balance|credit)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
+    val candidate = balanceLabel.find(normalized)?.groupValues?.getOrNull(1)
+        ?: Regex("(?<![0-9])([0-9]+(?:[.,][0-9]+)?)(?![0-9])").find(normalized)?.groupValues?.getOrNull(1)
+    return candidate?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+}
+
+fun serializeCustomers(customers: List<Customer>): String {
+    val unique = customers.mapNotNull { customer ->
+        val name = customer.name.trim()
+        val phone = cleanSyrianPhone(customer.phone)
+        if (name.isBlank() || !isValidSyrianMobile(phone)) null else Customer(name, phone)
+    }.distinctBy { it.phone }.sortedBy { it.name.lowercase(Locale.ROOT) }
+    val array = JSONArray()
+    unique.forEach { customer ->
+        array.put(JSONObject().put("name", customer.name).put("phone", customer.phone))
+    }
+    return array.toString()
+}
+
+fun deserializeCustomers(json: String): List<Customer> = runCatching {
+    val array = JSONArray(json)
+    List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        Customer(item.optString("name"), cleanSyrianPhone(item.optString("phone")))
+    }.filter { it.name.isNotBlank() && isValidSyrianMobile(it.phone) }
+        .distinctBy { it.phone }
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
+}.getOrDefault(emptyList())
+
+fun addOrUpdateCustomer(customers: List<Customer>, nameRaw: String, phoneRaw: String): List<Customer> {
+    val name = nameRaw.trim()
+    val phone = cleanSyrianPhone(phoneRaw)
+    require(name.isNotBlank()) { "أدخل اسم الزبون" }
+    require(isValidSyrianMobile(phone)) { "أدخل رقم هاتف سوري صحيحاً" }
+    return (customers.filterNot { it.phone == phone } + Customer(name, phone))
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
+}
+
 data class TransferRecord(
     val id: Long,
     val timestamp: Long,
