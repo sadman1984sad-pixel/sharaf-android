@@ -160,10 +160,11 @@ private class SecureSecretStorage(
             return removed
         }
 
-        if (Build.VERSION.SDK_INT < 18) {
-            if (!prefs.getBoolean(legacyConsentKey, false)) return false
-            return writeLegacy(secrets)
-        }
+        // If the user explicitly accepted the app-private encrypted fallback, use it on
+        // every Android version. This also provides recovery on devices whose Keystore
+        // implementation is unavailable or broken.
+        if (prefs.getBoolean(legacyConsentKey, false)) return writeLegacy(secrets)
+        if (Build.VERSION.SDK_INT < 18) return false
 
         return runCatching {
             val json = org.json.JSONObject().apply { secrets.forEach { (key, value) -> put(key, value) } }.toString()
