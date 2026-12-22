@@ -64,8 +64,12 @@ data class AppSettings(
     val operatorCredentials: Map<String, OperatorCredentials> = emptyMap(),
     // Zero means the user has not supplied a verified exchange rate yet.
     val usdRate: Double = 0.0,
+    // Legacy shared fields are retained for safe migration from older builds.
     val profitType: String = "PERCENT",
     val profitValue: Double = 5.0,
+    // New carrier-specific seller margins. Defaults inherit the old percentage setting.
+    val mtnProfitPercent: Double = if (profitType == "PERCENT") profitValue else 5.0,
+    val syriatelProfitPercent: Double = if (profitType == "PERCENT") profitValue else 5.0,
     val roundingStep: Int = 1,
     val syriatelSimId: String = "",
     val mtnSimId: String = "",
@@ -79,6 +83,11 @@ fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
     } else {
         OperatorCredentials()
     }
+
+fun AppSettings.profitPercentFor(operatorKey: String): Double = when (operatorKey) {
+    OperatorType.SYRIATEL.key -> syriatelProfitPercent
+    else -> mtnProfitPercent
+}
 
 data class Customer(val name: String, val phone: String) {
     val id: String get() = phone
@@ -186,18 +195,16 @@ fun computePrice(
 ): Triple<Double, Double, Double> {
     require(denom.units.isFinite() && denom.units > 0.0) { "الفئة غير صالحة" }
     require(denom.price.isFinite() && denom.price >= 0.0) { "السعر غير صالح" }
-    require(settings.profitValue.isFinite() && settings.profitValue >= 0.0) { "قيمة الربح غير صالحة" }
+    val profitPercent = settings.profitPercentFor(operatorData.type.key)
+    require(profitPercent.isFinite() && profitPercent >= 0.0 && profitPercent <= 1000.0) { "نسبة الربح غير صالحة" }
     val base = if (operatorData.currency.equals("USD", ignoreCase = true)) {
         require(settings.usdRate.isFinite() && settings.usdRate > 0.0) { "أدخل سعر الصرف أولاً" }
         BigDecimal(denom.price.toString()).multiply(BigDecimal(settings.usdRate.toString()))
     } else {
         BigDecimal(denom.price.toString())
     }
-    val profit = if (settings.profitType == "PERCENT") {
-        base.multiply(BigDecimal(settings.profitValue.toString())).divide(BigDecimal("100"), 8, RoundingMode.HALF_UP)
-    } else {
-        BigDecimal(settings.profitValue.toString())
-    }
+    val profit = base.multiply(BigDecimal(profitPercent.toString()))
+        .divide(BigDecimal("100"), 8, RoundingMode.HALF_UP)
     val rawFinal = base.add(profit)
     val finalPrice = if (settings.roundingStep > 0) {
         val step = BigDecimal(settings.roundingStep)
