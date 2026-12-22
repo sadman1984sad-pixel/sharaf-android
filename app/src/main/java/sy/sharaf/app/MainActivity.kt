@@ -177,7 +177,8 @@ class MainActivity : Activity() {
         priceCard.addView(breakdown)
         pageBody.addView(priceCard)
 
-        pageBody.addView(label("كود USSD"))
+        pageBody.addView(label("كود USSD — قابل للتعديل قبل الاتصال"))
+        pageBody.addView(text("إذا لم تضف قالب موزع خاصاً بك، يستخدم شرف قائمة التحويل التفاعلية المنشورة للشركة. أكمل طلبات الشبكة بعد فتح الاتصال.", 11f, C_MUTED, false))
         val codeText = edit("سيظهر كود التحويل هنا ويمكنك تعديله قبل الاتصال", false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).apply {
             setTextDirectionCompat(this, false)
@@ -373,9 +374,10 @@ class MainActivity : Activity() {
 
     private fun buildCode(op: OperatorData?, phone: String, denom: Denomination?): String {
         if (op == null) return ""
+        // Carrier-published interactive transfer menus are safe fallbacks when a reseller template is not configured.
         val template = when (op.type.key) {
-            OperatorType.SYRIATEL.key -> settings.syriatelTemplate
-            OperatorType.MTN.key -> settings.mtnTemplate
+            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*1233#" }
+            OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*181#" }
             else -> op.ussdTemplate
         }
         val credentials = settings.credentialsFor(op.type.key)
@@ -554,7 +556,11 @@ class MainActivity : Activity() {
         }
         val template = settingField("قالب كود التحويل الكامل (USSD)", templateValue, false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        pageBody.addView(text("يمكنك لصق قالب الشركة الكامل. استخدم المتغيرات كما هي ليضع التطبيق بيانات التحويل تلقائياً:", 11f, C_MUTED, false))
+        pageBody.addView(text(
+            if (operatorKey == OperatorType.MTN.key) "اترك القالب فارغاً لاستخدام قائمة MTN التفاعلية *181#، أو أدخل قالب الموزع الخاص بك."
+            else if (operatorKey == OperatorType.SYRIATEL.key) "اترك القالب فارغاً لاستخدام خدمة إهداء الرصيد *1233#، أو أدخل قالب الموزع الخاص بك."
+            else "يمكنك لصق قالب الشركة الكامل. استخدم المتغيرات كما هي ليضع التطبيق بيانات التحويل تلقائياً:",
+            11f, C_MUTED, false))
         pageBody.addView(text("{PHONE} رقم المستلم   •   {AMOUNT} الفئة   •   {PIN} الرقم السري", 11f, C_BLUE, false))
         pageBody.addView(text("{BIN}   •   {DISTRIBUTOR} رمز الموزع   •   {PASSWORD} كلمة مروره", 11f, C_BLUE, false))
 
