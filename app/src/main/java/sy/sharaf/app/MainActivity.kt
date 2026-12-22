@@ -284,6 +284,9 @@ class MainActivity : Activity() {
             val code = codeText.text.toString().trim()
             if (!isValidSyrianMobile(phone) || op == null || denom == null) {
                 toast("تحقق من الرقم والشركة والفئة")
+            } else if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
+                toast("أدخل الرقم السري في إعدادات MTN أولاً")
+                navigateToSettingsSection("mtn")
             } else if (code.isBlank()) {
                 toast("أدخل قالب USSD الصحيح في إعدادات الشركة أولاً")
             } else if (code.length > 120 || code.any { it.isWhitespace() }) {
@@ -453,6 +456,7 @@ class MainActivity : Activity() {
             else -> op.ussdTemplate
         }
         val credentials = settings.credentialsFor(op.type.key)
+        if (op.type.key == OperatorType.MTN.key && credentials.pin.isBlank()) return ""
         return buildUssdCode(template, phone, denom, credentials.pin, credentials.binCode,
             credentials.distributorCode, credentials.distributorPassword)
     }
