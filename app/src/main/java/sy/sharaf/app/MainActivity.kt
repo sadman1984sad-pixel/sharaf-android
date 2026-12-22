@@ -230,11 +230,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderTransfer() {
-        val hero = cardColumn()
-        hero.addView(text("تحويل رصيد", 25f, C_TEXT, true))
-        hero.addView(text("تحويل سريع وآمن بخطوات قليلة", 13f, C_MUTED, false))
-        pageBody.addView(hero)
-
+        pageBody.addView(text("التحويل السريع", 18f, C_TEXT, true))
         pageBody.addView(label("رقم الهاتف"))
         val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
             setTextDirectionCompat(this, false)
@@ -254,7 +250,7 @@ class MainActivity : Activity() {
         pageBody.addView(denomSpinner, matchWrap())
 
         val priceCard = cardColumn()
-        priceCard.addView(text("السعر النهائي", 14f, C_MUTED, true))
+        priceCard.addView(text("السعر النهائي بعد الربح", 14f, C_MUTED, true))
         val priceText = text("اختر الشركة وفئة الرصيد", 25f, C_BLUE, true)
         priceCard.addView(priceText)
         val breakdown = text("يُحسب السعر تلقائياً وفق إعداداتك", 12f, C_MUTED, false)
@@ -272,7 +268,7 @@ class MainActivity : Activity() {
         val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val denom = op?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
+            val denom = op?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
             val code = buildCode(op, phone, denom)
             val note = notesInput.text.toString().trim()
             if (!isValidSyrianMobile(phone) || op == null || denom == null) {
@@ -345,13 +341,13 @@ class MainActivity : Activity() {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
-            val denom = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition)
+            val denom = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
             if (selected == null) {
                 priceText.text = "اختر الشركة وفئة الرصيد"
                 breakdown.text = "يُحسب السعر تلقائياً وفق إعداداتك"
-            } else if (denom == null) {
-                priceText.text = "اختر فئة الرصيد"
-                breakdown.text = selected.name
+            } else if (denomSpinner.selectedItemPosition <= 0 || denom == null) {
+                priceText.text = "—"
+                breakdown.text = selected.name + " • اختر فئة الرصيد"
             } else {
                 val price = calculatePrice(selected, denom)
                 priceText.text = price?.third?.let { formatPlainNumber(it) + " ل.س" }
@@ -363,13 +359,14 @@ class MainActivity : Activity() {
 
         fun updateDenominations(operatorIndex: Int) {
             val op = opEntries.getOrNull(operatorIndex)
-            val labels = op?.denominations?.map { d ->
+            val categoryLabels = op?.denominations?.map { d ->
                 val price = calculatePrice(op, d)?.third
                 if (price == null) d.formatUnits() + " وحدة"
                 else d.formatUnits() + " وحدة • " + formatPlainNumber(price) + " ل.س"
             } ?: emptyList()
+            val labels = listOf("اختر فئة الرصيد") + categoryLabels
             denomSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-            if (labels.isNotEmpty()) denomSpinner.setSelection(0)
+            denomSpinner.setSelection(0)
             refreshPreview()
         }
 
@@ -397,7 +394,7 @@ class MainActivity : Activity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        if (opEntries.isNotEmpty()) updateDenominations(0)
+        if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
     }
 
     private fun currentOperator(index: Int, entries: List<OperatorData>, phone: String): OperatorData? {
@@ -862,16 +859,14 @@ class MainActivity : Activity() {
         pageBody.addView(text("الإعدادات العامة والتسعير", 16f, C_TEXT, true))
         val rate = settingField("سعر صرف الدولار بالليرة السورية", settings.usdRate.toString(), false,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-        val profit = settingField("قيمة الربح (${if (settings.profitType == "PERCENT") "%" else "ل.س"})",
-            settings.profitValue.toString(), false,
+        val mtnProfit = settingField("نسبة ربح البائع لـ MTN (%)", settings.mtnProfitPercent.toString(), false,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-        val profitTypeSpinner = spinner(listOf("نسبة مئوية", "مبلغ ثابت"))
-        profitTypeSpinner.setSelection(if (settings.profitType == "FIXED") 1 else 0)
-        pageBody.addView(label("نوع الربح")); pageBody.addView(profitTypeSpinner, matchWrap())
+        val syriatelProfit = settingField("نسبة ربح البائع لسيريتل (%)", settings.syriatelProfitPercent.toString(), false,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         val roundingSpinner = spinner(listOf("بدون تقريب", "1 ل.س", "5 ل.س", "10 ل.س"))
         roundingSpinner.setSelection(when (settings.roundingStep) { 0 -> 0; 5 -> 2; 10 -> 3; else -> 1 })
         pageBody.addView(label("تقريب السعر النهائي")); pageBody.addView(roundingSpinner, matchWrap())
-        pageBody.addView(text("إعدادات MTN وبيانات سيريتل وأكواد الشركات الأخرى موجودة في تبويبات مستقلة.", 12f, C_MUTED, false))
+        pageBody.addView(text("حدد نسبة كل شركة على حدة. يعرض شرف سعر الزبون فور اختيار فئة الرصيد، شاملاً نسبة الربح والتقريب.", 12f, C_MUTED, false))
         val lastCatalogUpdate = storage.loadCatalogLastUpdate()
         val lastCatalogLabel = if (lastCatalogUpdate <= 0L) "لم ينجح التحديث بعد" else
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(lastCatalogUpdate))
@@ -880,30 +875,37 @@ class MainActivity : Activity() {
         pageBody.addView(button("تحديث الفئات من الإنترنت الآن") { syncCatalogFromInternet(force = true, notifyUser = true) })
         pageBody.addView(button("حفظ الإعدادات العامة") {
             val rateValue = rate.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
-            val profitValue = profit.text.toString().replace(',', '.').toDoubleOrNull()
-            if (!rateValue.isFinite() || rateValue < 0 || profitValue == null || !profitValue.isFinite() || profitValue < 0) {
-                toast("تحقق من سعر الصرف وقيمة الربح")
+            val mtnProfitValue = mtnProfit.text.toString().replace(',', '.').toDoubleOrNull()
+            val syriatelProfitValue = syriatelProfit.text.toString().replace(',', '.').toDoubleOrNull()
+            val validMargins = listOf(mtnProfitValue, syriatelProfitValue).all {
+                it != null && it.isFinite() && it in 0.0..1000.0
+            }
+            if (!rateValue.isFinite() || rateValue < 0 || !validMargins) {
+                toast("تحقق من سعر الصرف ونسب الربح (من 0 إلى 1000%)")
             } else {
                 settings = settings.copy(
                     usdRate = rateValue,
-                    profitType = if (profitTypeSpinner.selectedItemPosition == 1) "FIXED" else "PERCENT",
-                    profitValue = profitValue,
+                    profitType = "PERCENT",
+                    profitValue = mtnProfitValue!!,
+                    mtnProfitPercent = mtnProfitValue,
+                    syriatelProfitPercent = syriatelProfitValue!!,
                     roundingStep = when (roundingSpinner.selectedItemPosition) { 0 -> 0; 2 -> 5; 3 -> 10; else -> 1 }
                 )
                 val saved = storage.saveSettings(settings)
                 val restored = storage.loadSettings()
                 val verified = saved && restored.usdRate == settings.usdRate &&
-                    restored.profitType == settings.profitType && restored.profitValue == settings.profitValue &&
+                    restored.mtnProfitPercent == settings.mtnProfitPercent &&
+                    restored.syriatelProfitPercent == settings.syriatelProfitPercent &&
                     restored.roundingStep == settings.roundingStep
                 if (verified) {
                     settings = restored
-                    toast("تم حفظ الإعدادات العامة والتحقق من بقائها بعد إعادة القراءة")
+                    toast("تم حفظ سعر الصرف ونسب ربح الشركتين والتحقق منها")
                 } else {
                     toast("تعذر التحقق من حفظ الإعدادات. لم يتم الإعلان عن نجاح الحفظ.")
                 }
             }
         })
-        pageBody.addView(text("البيانات السرية لا تظهر في هذا التبويب. افتح تبويب الشركة لإدخال PIN وBIN ورمز الموزع وكلمة المرور.", 11f, C_MUTED, false))
+        pageBody.addView(text("بيانات الشرائح السرية وأكواد التحويل موجودة في تبويب كل شركة.", 11f, C_MUTED, false))
         if (Build.VERSION.SDK_INT >= 23) {
             pageBody.addView(separator())
             pageBody.addView(text("أذونات التطبيق", 15f, C_TEXT, true))
