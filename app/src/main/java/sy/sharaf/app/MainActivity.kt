@@ -31,11 +31,17 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 private const val REQ_CALL_PHONE = 4101
 private const val REQ_READ_PHONE = 4102
@@ -86,6 +92,7 @@ class MainActivity : Activity() {
         records = storage.loadRecords()
         buildShell()
         showPage("transfer", remember = false)
+        scheduleCatalogRefresh()
         syncCatalogFromInternet(force = false, notifyUser = false)
     }
 
@@ -570,6 +577,7 @@ class MainActivity : Activity() {
         val lastCatalogLabel = if (lastCatalogUpdate <= 0L) "لم ينجح التحديث بعد" else
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(lastCatalogUpdate))
         pageBody.addView(text("آخر تحديث ناجح للفئات عبر الإنترنت: $lastCatalogLabel", 11f, C_MUTED, false))
+        pageBody.addView(text("تحديث تلقائي كل 24 ساعة عند توفر الإنترنت، مع الاحتفاظ بالقائمة السابقة عند فشل الاتصال.", 11f, C_MUTED, false))
         pageBody.addView(button("تحديث الفئات من الإنترنت الآن") { syncCatalogFromInternet(force = true, notifyUser = true) })
         pageBody.addView(button("حفظ الإعدادات العامة") {
             val rateValue = rate.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
@@ -956,6 +964,20 @@ class MainActivity : Activity() {
                     startActivity(Intent(Intent.ACTION_DIAL, uri))
                 }.onFailure { toast("تعذر فتح لوحة الاتصال: ${it.message ?: "خطأ"}") }
             }.show()
+    }
+
+    private fun scheduleCatalogRefresh() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<CatalogRefreshWorker>(24, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "sharaf-mtn-denomination-refresh",
+            ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
     }
 
     private fun syncCatalogFromInternet(force: Boolean, notifyUser: Boolean) {
