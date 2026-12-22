@@ -1195,11 +1195,12 @@ class MainActivity : Activity() {
             return
         }
 
-        val literalSecrets = listOf(pin, bin, distributor, password).filter { it.length >= 3 }
-        if (literalSecrets.any { template.contains(it) }) {
-            toast("القالب يحتوي على قيمة سرية مباشرة. استبدلها بالمتغيرات {PIN} أو {BIN} أو {DISTRIBUTOR} أو {PASSWORD} لحفظها مشفرة.")
+        val templateSanitization = sanitizeUssdTemplateSecrets(template, pin, bin, distributor, password)
+        if (templateSanitization.ambiguous) {
+            toast("تعذر تحديد المتغير المناسب لأن أكثر من حقل سري يحتوي القيمة نفسها. استخدم المتغيرات داخل القالب يدوياً ثم أعد الحفظ.")
             return
         }
+        val safeTemplate = templateSanitization.template
         val credentials = settings.operatorCredentials.toMutableMap()
         credentials[operatorKey] = OperatorCredentials(
             pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE,
@@ -1207,10 +1208,10 @@ class MainActivity : Activity() {
         )
         var syriatelTemplate = settings.syriatelTemplate
         var mtnTemplate = settings.mtnTemplate
-        if (operatorKey == OperatorType.SYRIATEL.key) syriatelTemplate = template.trim()
-        else if (operatorKey == OperatorType.MTN.key) mtnTemplate = template.trim()
+        if (operatorKey == OperatorType.SYRIATEL.key) syriatelTemplate = safeTemplate.trim()
+        else if (operatorKey == OperatorType.MTN.key) mtnTemplate = safeTemplate.trim()
         else {
-            runCatching { updateOperatorTemplate(catalogJson, operatorKey, template) }
+            runCatching { updateOperatorTemplate(catalogJson, operatorKey, safeTemplate) }
                 .onSuccess { updatedCatalog ->
                     if (!persistCatalog(updatedCatalog)) {
                         toast("تعذر حفظ قالب الشركة على الجهاز")
@@ -1261,7 +1262,11 @@ class MainActivity : Activity() {
         if (saved && restored.credentialsFor(operatorKey) == expectedCredentials && templateVerified && catalogVerified) {
             settings = restored
             scheduleBalanceRefresh()
-            toast("تم حفظ إعدادات $operatorKey والتحقق من تخزينها المشفر")
+            toast(if (templateSanitization.replacedPlaceholders.isEmpty()) {
+                "تم حفظ إعدادات $operatorKey والتحقق من تخزينها المشفر"
+            } else {
+                "تم تحويل القيم السرية داخل القالب إلى متغيرات وحفظ بيانات الشريحة مشفرة"
+            })
             showPage("transfer")
         } else {
             toast("تعذر التحقق من حفظ إعدادات الشركة. لم يتم الإعلان عن نجاح الحفظ.")
