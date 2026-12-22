@@ -35,6 +35,7 @@ import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.URL
 
 private const val REQ_CALL_PHONE = 4101
 private const val REQ_READ_PHONE = 4102
@@ -46,6 +47,10 @@ private val C_RAISED = Color.rgb(27, 39, 58)
 private val C_TEXT = Color.rgb(220, 228, 242)
 private val C_MUTED = Color.rgb(154, 169, 192)
 private val C_BLUE = Color.rgb(120, 168, 255)
+private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
+private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+private data class NavigationSnapshot(val page: String, val settingsSection: String, val selectedOtherOperatorKey: String)
 
 class MainActivity : Activity() {
     private lateinit var storage: LocalStorage
@@ -54,7 +59,8 @@ class MainActivity : Activity() {
     private var operators: Map<OperatorType, OperatorData> = emptyMap()
     private var records: List<TransferRecord> = emptyList()
     private var availableSims: List<SimOption> = emptyList()
-    private var currentPage = "transfer"
+    private var currentPage = ""
+    private val navigationStack = mutableListOf<NavigationSnapshot>()
     private var settingsSection = "general"
     private var selectedOtherOperatorKey = ""
     private var pendingCall: (() -> Unit)? = null
@@ -63,6 +69,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var pageBody: LinearLayout
     private lateinit var pageTitle: TextView
+    private lateinit var backButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +85,8 @@ class MainActivity : Activity() {
             .getOrElse { validateCatalog(DEFAULT_CATALOG_JSON) }
         records = storage.loadRecords()
         buildShell()
-        showPage("transfer")
+        showPage("transfer", remember = false)
+        syncCatalogFromInternet(force = false, notifyUser = false)
     }
 
     private fun buildShell() {
@@ -99,6 +107,8 @@ class MainActivity : Activity() {
         bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         pageTitle = text("التحويل", 15f, C_BLUE, true)
         bar.addView(pageTitle)
+        backButton = navButton("رجوع") { navigateBack() }
+        bar.addView(backButton, LinearLayout.LayoutParams(dp(72), dp(40)).apply { leftMargin = dp(8) })
         root.addView(bar)
 
         val divider = View(this).apply { setBackgroundColor(C_RAISED) }
@@ -129,19 +139,56 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private fun showPage(page: String) {
+    private fun currentNavigationSnapshot() =
+        NavigationSnapshot(currentPage, settingsSection, selectedOtherOperatorKey)
+
+    private fun rememberNavigationState() {
+        if (currentPage.isBlank()) return
+        val snapshot = currentNavigationSnapshot()
+        if (navigationStack.lastOrNull() != snapshot) navigationStack.add(snapshot)
+    }
+
+    private fun showPage(page: String, remember: Boolean = true) {
+        if (remember && currentPage.isNotBlank() && currentPage != page) rememberNavigationState()
         currentPage = page
         pageTitle.text = when (page) {
             "history" -> "السجل والأرباح"
             "settings" -> "الإعدادات"
             else -> "التحويل"
         }
+        backButton.isEnabled = navigationStack.isNotEmpty() || page != "transfer"
+        backButton.alpha = if (backButton.isEnabled) 1f else 0.45f
         pageBody.removeAllViews()
         when (page) {
             "history" -> renderHistory()
             "settings" -> renderSettings()
             else -> renderTransfer()
         }
+    }
+
+    private fun navigateToSettingsSection(section: String, otherOperatorKey: String = "") {
+        rememberNavigationState()
+        settingsSection = section
+        selectedOtherOperatorKey = otherOperatorKey
+        showPage("settings", remember = false)
+    }
+
+    private fun navigateBack() {
+        if (navigationStack.isNotEmpty()) {
+            val previous = navigationStack.removeAt(navigationStack.lastIndex)
+            settingsSection = previous.settingsSection
+            selectedOtherOperatorKey = previous.selectedOtherOperatorKey
+            showPage(previous.page, remember = false)
+        } else if (currentPage != "transfer") {
+            showPage("transfer", remember = false)
+        } else {
+            finish()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        navigateBack()
     }
 
     private fun renderTransfer() {
@@ -195,15 +242,12 @@ class MainActivity : Activity() {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val selected = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
             if (selected == null) toast("اختر الشركة أولاً") else {
-                settingsSection = when (selected.type.key) {
+                val section = when (selected.type.key) {
                     OperatorType.MTN.key -> "mtn"
                     OperatorType.SYRIATEL.key -> "syriatel"
-                    else -> {
-                        selectedOtherOperatorKey = selected.type.key
-                        "others"
-                    }
+                    else -> "others"
                 }
-                showPage("settings")
+                navigateToSettingsSection(section, if (section == "others") selected.type.key else "")
             }
         }, matchWrap())
 
@@ -299,6 +343,14 @@ class MainActivity : Activity() {
         pageBody.addView(calculateButton, matchWrap())
         pageBody.addView(bundleResult, matchWrap())
         pageBody.addView(text("ملاحظة: فتح كود USSD لا يثبت نجاح التحويل. أكّد النتيجة في السجل بعد ظهور رد شركة الاتصالات.", 12f, C_MUTED, false))
+
+        val shortcuts = cardColumn()
+        shortcuts.addView(text("أكواد سيريتل السريعة", 16f, C_TEXT, true))
+        shortcuts.addView(text("تُستخدم القيم B وC وD وE المحفوظة في إعدادات سيريتل. لا ينفذ شرف العملية تلقائياً؛ يفتح لوحة الاتصال للمراجعة.", 11f, C_MUTED, false))
+        shortcuts.addView(button("تحويل رصيد لزبون") { runSyriatelShortcut("credit") }, matchWrap())
+        shortcuts.addView(button("معرفة رصيد الوحدات") { runSyriatelShortcut("balance") }, matchWrap())
+        shortcuts.addView(button("تغيير الرمز السري للخط") { promptSyriatelPinChange() }, matchWrap())
+        pageBody.addView(shortcuts)
 
         fun refreshPreview() {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
@@ -483,8 +535,7 @@ class MainActivity : Activity() {
             "others" to "شركات أخرى"
         ).forEach { (key, title) ->
             val tab = navButton(title) {
-                settingsSection = key
-                showPage("settings")
+                navigateToSettingsSection(key)
             }
             tabs.addView(tab, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 leftMargin = dp(2); rightMargin = dp(2)
@@ -515,6 +566,11 @@ class MainActivity : Activity() {
         roundingSpinner.setSelection(when (settings.roundingStep) { 0 -> 0; 5 -> 2; 10 -> 3; else -> 1 })
         pageBody.addView(label("تقريب السعر النهائي")); pageBody.addView(roundingSpinner, matchWrap())
         pageBody.addView(text("إعدادات MTN وبيانات سيريتل وأكواد الشركات الأخرى موجودة في تبويبات مستقلة.", 12f, C_MUTED, false))
+        val lastCatalogUpdate = storage.loadCatalogLastUpdate()
+        val lastCatalogLabel = if (lastCatalogUpdate <= 0L) "لم ينجح التحديث بعد" else
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(lastCatalogUpdate))
+        pageBody.addView(text("آخر تحديث ناجح للفئات عبر الإنترنت: $lastCatalogLabel", 11f, C_MUTED, false))
+        pageBody.addView(button("تحديث الفئات من الإنترنت الآن") { syncCatalogFromInternet(force = true, notifyUser = true) })
         pageBody.addView(button("حفظ الإعدادات العامة") {
             val rateValue = rate.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
             val profitValue = profit.text.toString().replace(',', '.').toDoubleOrNull()
@@ -528,8 +584,16 @@ class MainActivity : Activity() {
                     roundingStep = when (roundingSpinner.selectedItemPosition) { 0 -> 0; 2 -> 5; 3 -> 10; else -> 1 }
                 )
                 val saved = storage.saveSettings(settings)
-                toast(if (saved) "تم حفظ الإعدادات العامة والبيانات المشفرة" else
-                    "حُفظت بعض الإعدادات، لكن تعذر تأكيد حفظ البيانات السرية. راجع إصدار Android ومساحة التخزين.")
+                val restored = storage.loadSettings()
+                val verified = saved && restored.usdRate == settings.usdRate &&
+                    restored.profitType == settings.profitType && restored.profitValue == settings.profitValue &&
+                    restored.roundingStep == settings.roundingStep
+                if (verified) {
+                    settings = restored
+                    toast("تم حفظ الإعدادات العامة والتحقق من بقائها بعد إعادة القراءة")
+                } else {
+                    toast("تعذر التحقق من حفظ الإعدادات. لم يتم الإعلان عن نجاح الحفظ.")
+                }
             }
         })
         pageBody.addView(text("البيانات السرية لا تظهر في هذا التبويب. افتح تبويب الشركة لإدخال PIN وBIN ورمز الموزع وكلمة المرور.", 11f, C_MUTED, false))
@@ -572,6 +636,17 @@ class MainActivity : Activity() {
         val bin = settingField("BIN — رقم/رمز تعريف الحساب حسب نظام الشركة", currentCredentials.binCode, true, InputType.TYPE_CLASS_TEXT)
         val distributor = settingField("Distributor Code — رمز الموزع", currentCredentials.distributorCode, true, InputType.TYPE_CLASS_TEXT)
         val password = settingField("Distributor Password — كلمة مرور الموزع", currentCredentials.distributorPassword, true, InputType.TYPE_CLASS_TEXT)
+        val serviceB = if (operatorKey == OperatorType.SYRIATEL.key)
+            settingField("قيمة B في أكواد سيريتل", currentCredentials.serviceB, true, InputType.TYPE_CLASS_TEXT) else null
+        val serviceC = if (operatorKey == OperatorType.SYRIATEL.key)
+            settingField("قيمة C في أكواد سيريتل", currentCredentials.serviceC, true, InputType.TYPE_CLASS_TEXT) else null
+        val serviceD = if (operatorKey == OperatorType.SYRIATEL.key)
+            settingField("قيمة D في أكواد سيريتل", currentCredentials.serviceD, true, InputType.TYPE_CLASS_TEXT) else null
+        val serviceE = if (operatorKey == OperatorType.SYRIATEL.key)
+            settingField("قيمة E في أكواد سيريتل", currentCredentials.serviceE, true, InputType.TYPE_CLASS_TEXT) else null
+        if (operatorKey == OperatorType.SYRIATEL.key) {
+            pageBody.addView(text("أدخل القيم التي تقابل الحروف كما زودتك بها الشركة. لن يخمّن التطبيق معنى أي حرف.", 11f, C_MUTED, false))
+        }
 
         pageBody.addView(button("فحص قالب الكود") {
             val raw = template.text.toString()
@@ -614,13 +689,22 @@ class MainActivity : Activity() {
                 pageBody.addView(button("حفظ إعدادات $displayName") {
                     saveOperatorSettings(operatorKey, template.text.toString(), pin.text.toString(), bin.text.toString(),
                         distributor.text.toString(), password.text.toString(),
+                        serviceB?.text?.toString() ?: currentCredentials.serviceB,
+                        serviceC?.text?.toString() ?: currentCredentials.serviceC,
+                        serviceD?.text?.toString() ?: currentCredentials.serviceD,
+                        serviceE?.text?.toString() ?: currentCredentials.serviceE,
                         if (isSyriatel) (if (simSpinner.selectedItemPosition == 0) "" else availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()) else settings.syriatelSimId,
                         if (!isSyriatel) (if (simSpinner.selectedItemPosition == 0) "" else availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()) else settings.mtnSimId)
                 })
             } else {
                 pageBody.addView(button("حفظ إعدادات $displayName") {
                     saveOperatorSettings(operatorKey, template.text.toString(), pin.text.toString(), bin.text.toString(),
-                        distributor.text.toString(), password.text.toString(), settings.syriatelSimId, settings.mtnSimId)
+                        distributor.text.toString(), password.text.toString(),
+                        serviceB?.text?.toString() ?: currentCredentials.serviceB,
+                        serviceC?.text?.toString() ?: currentCredentials.serviceC,
+                        serviceD?.text?.toString() ?: currentCredentials.serviceD,
+                        serviceE?.text?.toString() ?: currentCredentials.serviceE,
+                        settings.syriatelSimId, settings.mtnSimId)
                 })
             }
         } else {
@@ -640,6 +724,10 @@ class MainActivity : Activity() {
         bin: String,
         distributor: String,
         password: String,
+        serviceB: String,
+        serviceC: String,
+        serviceD: String,
+        serviceE: String,
         syriatelSimId: String,
         mtnSimId: String
     ) {
@@ -649,7 +737,7 @@ class MainActivity : Activity() {
             return
         }
         val credentials = settings.operatorCredentials.toMutableMap()
-        credentials[operatorKey] = OperatorCredentials(pin, bin, distributor, password)
+        credentials[operatorKey] = OperatorCredentials(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
         var syriatelTemplate = settings.syriatelTemplate
         var mtnTemplate = settings.mtnTemplate
         if (operatorKey == OperatorType.SYRIATEL.key) syriatelTemplate = template.trim()
@@ -673,12 +761,20 @@ class MainActivity : Activity() {
             syriatelSimId = syriatelSimId,
             mtnSimId = mtnSimId
         )
+        val expectedCredentials = OperatorCredentials(pin, bin, distributor, password, serviceB, serviceC, serviceD, serviceE)
         val saved = storage.saveSettings(settings)
-        if (saved) {
-            toast("تم حفظ إعدادات $operatorKey بشكل مشفر")
+        val restored = storage.loadSettings()
+        val templateVerified = when (operatorKey) {
+            OperatorType.SYRIATEL.key -> restored.syriatelTemplate == syriatelTemplate
+            OperatorType.MTN.key -> restored.mtnTemplate == mtnTemplate
+            else -> true
+        }
+        if (saved && restored.credentialsFor(operatorKey) == expectedCredentials && templateVerified) {
+            settings = restored
+            toast("تم حفظ إعدادات $operatorKey والتحقق من تخزينها المشفر")
             showPage("transfer")
         } else {
-            toast("تعذر تأكيد حفظ البيانات السرية. لم يتم الإعلان عن نجاح الحفظ.")
+            toast("تعذر التحقق من حفظ إعدادات الشركة. لم يتم الإعلان عن نجاح الحفظ.")
         }
     }
 
@@ -789,6 +885,106 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             })
         }
+    }
+
+    private fun runSyriatelShortcut(action: String) {
+        val credentials = settings.credentialsFor(OperatorType.SYRIATEL.key)
+        val code = runCatching { buildSyriatelServiceCode(action, credentials) }
+            .getOrElse {
+                toast(it.message ?: "أكمل إعدادات سيريتل أولاً")
+                navigateToSettingsSection("syriatel")
+                return
+            }
+        confirmAndOpenDialer(
+            when (action) {
+                "credit" -> "تحويل رصيد لزبون"
+                else -> "معرفة رصيد الوحدات"
+            }, code
+        )
+    }
+
+    private fun promptSyriatelPinChange() {
+        val credentials = settings.credentialsFor(OperatorType.SYRIATEL.key)
+        val pinOne = EditText(this).apply {
+            hint = "الرمز السري الجديد"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(C_PANEL, 10)
+        }
+        val pinTwo = EditText(this).apply {
+            hint = "أعد كتابة الرمز السري الجديد"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(C_PANEL, 10)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(pinOne, matchWrap()); addView(pinTwo, matchWrap())
+        }
+        AlertDialog.Builder(this).setTitle("تغيير الرمز السري لسيريتل").setView(content)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("متابعة") { _, _ ->
+                val first = pinOne.text.toString()
+                val second = pinTwo.text.toString()
+                if (first != second) {
+                    toast("الرمزان غير متطابقين")
+                } else {
+                    val code = runCatching { buildSyriatelServiceCode("change_pin", credentials, first) }
+                        .getOrElse {
+                            toast(it.message ?: "تحقق من إعدادات سيريتل")
+                            navigateToSettingsSection("syriatel")
+                            return@setPositiveButton
+                        }
+                    confirmAndOpenDialer("تغيير الرمز السري للخط", code)
+                }
+            }.show()
+    }
+
+    private fun confirmAndOpenDialer(title: String, code: String) {
+        AlertDialog.Builder(this).setTitle(title)
+            .setMessage("سيُفتح تطبيق الاتصال بالكود التالي. راجع البيانات وأكمل العملية بنفسك؛ لن ينفذ شرف الاتصال تلقائياً.\n\n$code")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("فتح لوحة الاتصال") { _, _ ->
+                runCatching {
+                    val uri = Uri.parse("tel:" + code.replace("#", "%23"))
+                    startActivity(Intent(Intent.ACTION_DIAL, uri))
+                }.onFailure { toast("تعذر فتح لوحة الاتصال: ${it.message ?: "خطأ"}") }
+            }.show()
+    }
+
+    private fun syncCatalogFromInternet(force: Boolean, notifyUser: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && now - storage.loadCatalogLastCheck() < CATALOG_CHECK_INTERVAL_MS) return
+        Thread {
+            val result = runCatching {
+                val connection = URL(CATALOG_URL).openConnection()
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("User-Agent", "Sharaf-Android")
+                val remote = connection.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val merged = mergeRemoteDenominations(storage.loadCatalogJson(), remote)
+                validateCatalog(merged)
+                merged
+            }
+            storage.saveCatalogLastCheck(now)
+            runOnUiThread {
+                result.onSuccess { merged ->
+                    val changed = merged != catalogJson
+                    val saved = storage.saveCatalogJson(merged)
+                    if (saved) {
+                        catalogJson = merged
+                        operators = validateCatalog(merged)
+                        storage.saveCatalogLastUpdate(now)
+                        if (notifyUser) toast(if (changed) "تم تحديث فئات الشركة من الإنترنت" else "الفئات محدثة بالفعل")
+                    } else if (notifyUser) {
+                        toast("تم جلب الفئات لكن تعذر حفظها على الجهاز")
+                    }
+                }.onFailure {
+                    if (notifyUser) toast("تعذر تحديث الفئات؛ سيستمر التطبيق بآخر قائمة محفوظة")
+                }
+            }
+        }.start()
     }
 
     private fun exportCsv() {
