@@ -69,13 +69,37 @@ class ModelsTest {
         assertEquals(custom, detectOperator("097", mapOf(custom to data)))
     }
 
-    @Test fun suggestsOneToThreeDenominationsNearRequestedUnits() {
+    @Test fun suggestsExactBundlesBeforeHigherAlternatives() {
         val options = suggestDenominationBundles(
-            listOf(Denomination(96.15, 100.0), Denomination(48.07, 50.0), Denomination(25.96, 27.0)),
-            74.03
+            listOf(Denomination(100.0, 1.0), Denomination(170.0, 1.7), Denomination(200.0, 2.0), Denomination(230.0, 2.3)),
+            400.0
         )
-        assertEquals(74.03, options.first().totalUnits, 0.001)
-        assert(options.first().denominations.size in 1..3)
+        assert(options.isNotEmpty())
+        assertEquals(400.0, options.first().totalUnits, 0.0001)
+        assert(options.takeWhile { it.isExact }.isNotEmpty())
+        assert(options.dropWhile { it.isExact }.all { it.totalUnits > 400.0 })
+        assert(options.zipWithNext().all { (a, b) -> a.isExact || b.isExact || a.difference <= b.difference })
+        assert(options.all { it.denominations.size in 1..3 })
+    }
+
+    @Test fun denominationSuggestionsNeverOfferLowerTotals() {
+        val options = suggestDenominationBundles(
+            listOf(Denomination(100.0, 1.0), Denomination(170.0, 1.7), Denomination(200.0, 2.0)),
+            250.0
+        )
+        assert(options.isNotEmpty())
+        assert(options.all { it.totalUnits >= 250.0 - 0.000001 })
+        assertEquals(300.0, options.first().totalUnits, 0.0001)
+    }
+
+    @Test fun exactSingleDenominationIsPrioritized() {
+        val options = suggestDenominationBundles(
+            listOf(Denomination(200.0, 2.0), Denomination(100.0, 1.0), Denomination(400.0, 4.0)),
+            400.0
+        )
+        assertEquals(400.0, options.first().totalUnits, 0.0001)
+        assertEquals(1, options.first().denominations.size)
+        assert(options.first().isExact)
     }
 
     @Test fun literalUssdCredentialsAreReplacedWithSecurePlaceholders() {
