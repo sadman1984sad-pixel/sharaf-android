@@ -308,7 +308,7 @@ class LocalStorage(context: Context) {
             put("catalogJson", loadCatalogJson())
             put("catalogLastCheck", loadCatalogLastCheck())
             put("catalogLastUpdate", loadCatalogLastUpdate())
-            put("customers", JSONObject(serializeCustomers(loadCustomers())).let { org.json.JSONArray(serializeCustomers(loadCustomers())) })
+            put("customers", org.json.JSONArray(serializeCustomers(loadCustomers())))
             put("records", org.json.JSONArray(serializeRecords(loadRecords())))
             put("balances", balances)
             put("balanceChecks", org.json.JSONArray(serializeBalanceChecks(loadBalanceChecks())))
