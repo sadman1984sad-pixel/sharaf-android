@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.Environment
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
@@ -65,6 +66,8 @@ private const val REQ_CREATE_CSV = 4103
 private const val REQ_PICK_CONTACT = 4104
 private const val REQ_PICK_TRANSFER_CONTACT = 4107
 private const val REQ_READ_CONTACTS = 4106
+private const val REQ_CREATE_BACKUP = 4108
+private const val REQ_RESTORE_BACKUP = 4109
 private const val REQ_BALANCE_PERMISSION = 4105
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
@@ -106,6 +109,7 @@ class MainActivity : Activity() {
     private var selectedOtherOperatorKey = ""
     private var pendingCall: (() -> Unit)? = null
     private var pendingCsv = ""
+    private var pendingBackupFileContent = ""
     // Expensive split-plan searches run away from Android's main/UI thread.
     private val bundlePlannerExecutor = Executors.newSingleThreadExecutor()
     private val balanceQueryExecutor = Executors.newSingleThreadExecutor()
@@ -271,7 +275,8 @@ class MainActivity : Activity() {
             "دليل الزبائن" to "customers",
             "أرصدة الشرائح" to "balances",
             "أكواد الشبكات (سيريتل وMTN)" to "codes",
-            "إعدادات التحويل والشركات" to "settings"
+            "إعدادات التحويل والشركات" to "settings",
+            "حفظ المعلومات واستعادتها" to "backup"
         )
         entries.forEach { (title, destination) ->
             panel.addView(button(title) {
@@ -406,6 +411,7 @@ class MainActivity : Activity() {
             "settings" -> "الإعدادات"
             "customers" -> "دليل الزبائن"
             "balances" -> "أرصدة الشرائح"
+            "backup" -> "حفظ المعلومات واستعادتها"
             "codes" -> "أكواد الشبكات"
             else -> "التحويل"
         }
@@ -417,6 +423,7 @@ class MainActivity : Activity() {
             "settings" -> renderSettings()
             "customers" -> renderCustomers()
             "balances" -> renderBalances()
+            "backup" -> renderBackupRestore()
             "codes" -> renderNetworkCodes()
             else -> renderTransfer()
         }
@@ -1837,6 +1844,176 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun renderBackupRestore() {
+        pageBody.addView(text("نسخة احتياطية وحماية بيانات شرف", 21f, C_TEXT, true), matchWrap())
+        pageBody.addView(text(
+            "احفظ ملفاً مشفراً خارج التطبيق حتى تستطيع استعادة بياناتك عند حذف شرف أو تغيير الهاتف. يشمل الملف إعدادات MTN وسيريتل والرموز السرية، جهات الاتصال المحفوظة، سجل التحويلات، الأرصدة، الفئات وتنبيهات الرصيد.",
+            14f, C_MUTED, false
+        ), matchWrap())
+        pageBody.addView(button("حفظ نسخة احتياطية مشفّرة") {
+            promptBackupPassword()
+        }, matchWrap())
+        pageBody.addView(button("استعادة المعلومات من نسخة محفوظة") {
+            selectBackupFile()
+        }, matchWrap())
+        pageBody.addView(separator())
+        pageBody.addView(text(
+            "مهم: اختر كلمة مرور لا تنساها. لا يمكن فتح ملف النسخة بدونها. احفظ الملف في بطاقة ذاكرة أو على الكمبيوتر أو في مساحة سحابية، ولا تترك النسخة الوحيدة داخل الهاتف.",
+            13f, C_BLUE, false
+        ), matchWrap())
+        pageBody.addView(text(
+            "قبل حذف التطبيق، أنشئ نسخة احتياطية وتأكد من ظهور الملف في المكان الذي اخترته. بعد إعادة التثبيت افتح هذا القسم واختر الاستعادة.",
+            13f, C_MUTED, false
+        ), matchWrap())
+    }
+
+    private fun promptBackupPassword() {
+        val password = EditText(this).apply {
+            hint = "كلمة مرور النسخة (8 أحرف على الأقل)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+        }
+        val confirm = EditText(this).apply {
+            hint = "أعد كتابة كلمة المرور"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(password, matchWrap())
+            addView(confirm, matchWrap())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("حماية النسخة الاحتياطية")
+            .setMessage("ستُشفّر بيانات الدخول والرموز السرية بهذه الكلمة. احتفظ بها في مكان آمن.")
+            .setView(content)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("إنشاء النسخة") { _, _ ->
+                val first = password.text.toString()
+                val second = confirm.text.toString()
+                if (first.length < 8) {
+                    toast("كلمة المرور يجب أن تتكون من 8 أحرف على الأقل")
+                } else if (first != second) {
+                    toast("كلمتا المرور غير متطابقتين")
+                } else {
+                    createEncryptedBackup(first)
+                }
+            }.show()
+    }
+
+    private fun createEncryptedBackup(password: String) {
+        toast("جارٍ تجهيز النسخة الاحتياطية المشفرة…")
+        Thread {
+            val result = runCatching {
+                BackupCrypto.encrypt(storage.exportBackupPayload(), password)
+            }
+            runOnUiThread {
+                result.onSuccess { encrypted ->
+                    pendingBackupFileContent = encrypted
+                    saveBackupFile()
+                }.onFailure { error ->
+                    toast("تعذر إنشاء النسخة الاحتياطية: ${error.message ?: "خطأ"}")
+                }
+            }
+        }.start()
+    }
+
+    private fun saveBackupFile() {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        val fileName = "Sharaf-Backup-$stamp.sharafbackup"
+        if (Build.VERSION.SDK_INT >= 19) {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, fileName)
+            }
+            runCatching { startActivityForResult(intent, REQ_CREATE_BACKUP) }
+                .onFailure { toast("تعذر فتح نافذة حفظ النسخة: ${it.message ?: "خطأ"}") }
+        } else {
+            runCatching {
+                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                check(downloads.exists() || downloads.mkdirs()) { "تعذر إنشاء مجلد التنزيلات" }
+                val file = java.io.File(downloads, fileName)
+                file.writeText(pendingBackupFileContent, Charsets.UTF_8)
+                pendingBackupFileContent = ""
+                toast("تم حفظ النسخة الاحتياطية في مجلد التنزيلات")
+            }.onFailure { toast("تعذر حفظ النسخة: ${it.message ?: "خطأ"}") }
+        }
+    }
+
+    private fun selectBackupFile() {
+        val intent = if (Build.VERSION.SDK_INT >= 19) {
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+        } else {
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "application/json"
+            }
+        }
+        runCatching { startActivityForResult(intent, REQ_RESTORE_BACKUP) }
+            .onFailure { toast("تعذر فتح مستعرض الملفات: ${it.message ?: "خطأ"}") }
+    }
+
+    private fun promptRestorePassword(uri: Uri) {
+        val password = EditText(this).apply {
+            hint = "كلمة مرور النسخة الاحتياطية"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(password, matchWrap())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("استعادة نسخة شرف")
+            .setMessage("أدخل كلمة المرور التي استخدمتها عند إنشاء هذه النسخة.")
+            .setView(content)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("استعادة") { _, _ ->
+                val pass = password.text.toString()
+                if (pass.length < 8) toast("أدخل كلمة المرور الصحيحة")
+                else restoreEncryptedBackup(uri, pass)
+            }.show()
+    }
+
+    private fun restoreEncryptedBackup(uri: Uri, password: String) {
+        toast("جارٍ فك تشفير النسخة والتحقق منها…")
+        Thread {
+            val result = runCatching {
+                val encrypted = contentResolver.openInputStream(uri)?.use {
+                    it.bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
+                } ?: error("تعذر قراءة ملف النسخة")
+                val payload = BackupCrypto.decrypt(encrypted, password)
+                check(storage.restoreBackupPayload(payload)) {
+                    "تعذر حفظ بعض البيانات؛ لم تكتمل الاستعادة"
+                }
+                true
+            }
+            runOnUiThread {
+                result.onSuccess {
+                    settings = storage.loadSettings()
+                    catalogJson = storage.loadCatalogJson()
+                    operators = validateCatalog(catalogJson)
+                    records = storage.loadRecords()
+                    customers = storage.loadCustomers()
+                    scheduleBalanceRefresh()
+                    showPage("transfer", remember = false)
+                    toast("تمت استعادة إعداداتك وجهات الاتصال والسجل والأرصدة بنجاح")
+                }.onFailure { error ->
+                    toast("تعذرت الاستعادة: ${error.message ?: "تحقق من كلمة المرور وسلامة الملف"}")
+                }
+            }
+        }.start()
+    }
+
     private fun renderBalances() {
         BalanceNotificationHelper.prepare(this)
         pageBody.addView(text("أرصدة الشرائح والمحاسبة", 20f, C_TEXT, true))
@@ -3188,7 +3365,23 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_PICK_TRANSFER_CONTACT && resultCode == RESULT_OK) {
+        if (requestCode == REQ_CREATE_BACKUP && resultCode == RESULT_OK && data?.data != null) {
+            val uri = data.data!!
+            val content = pendingBackupFileContent
+            pendingBackupFileContent = ""
+            Thread {
+                val saved = runCatching {
+                    contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)); it.flush() }
+                        ?: error("تعذر فتح الملف للكتابة")
+                }
+                runOnUiThread {
+                    saved.onSuccess { toast("تم حفظ النسخة الاحتياطية المشفرة. احتفظ بالملف وكلمة المرور خارج الهاتف.") }
+                        .onFailure { toast("تعذر كتابة النسخة الاحتياطية: ${it.message ?: "خطأ"}") }
+                }
+            }.start()
+        } else if (requestCode == REQ_RESTORE_BACKUP && resultCode == RESULT_OK && data?.data != null) {
+            promptRestorePassword(data.data!!)
+        } else if (requestCode == REQ_PICK_TRANSFER_CONTACT && resultCode == RESULT_OK) {
             fillTransferFromPickedContact(data)
         } else if (requestCode == REQ_PICK_CONTACT && resultCode == RESULT_OK) {
             savePickedContact(data)
