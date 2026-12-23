@@ -1926,7 +1926,7 @@ class MainActivity : Activity() {
 
     private fun saveBackupFile() {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-        val fileName = "Sharaf-Backup-$stamp.sharafbackup"
+        val fileName = "Sharaf-Backup-$stamp.json"
         if (Build.VERSION.SDK_INT >= 19) {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
