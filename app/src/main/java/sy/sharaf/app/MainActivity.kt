@@ -1154,7 +1154,7 @@ class MainActivity : Activity() {
         pageBody.addView(text("تحديد شرائح MTN وسيريتل", 16f, C_TEXT, true))
         pageBody.addView(text("اختر الشريحة الفعلية لكل شركة حتى يستخدمها شرف في التحويل والاستعلام عن الرصيد.", 12f, C_MUTED, false))
         if (Build.VERSION.SDK_INT < 23) {
-            pageBody.addView(text("اختيار الشريحة من داخل التطبيق يحتاج Android 6.0 أو أحدث؛ سيستخدم الهاتف الشريحة الافتراضية.", 12f, C_MUTED, false))
+            pageBody.addView(text("على Android القديم تظهر خيارات الشريحة الأولى والثانية ضمن إعدادات كل شركة، وقد يطلب الهاتف تأكيد الشريحة عند الاتصال.", 12f, C_MUTED, false))
             return
         }
         if (availableSims.isEmpty()) {
@@ -1301,7 +1301,9 @@ class MainActivity : Activity() {
                 if (raw.isBlank()) toast("أدخل قالب USSD أولاً") else {
                     val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
                     val found = known.filter { raw.contains(it, ignoreCase = true) }
-                    val message = "المتغيرات المعروفة الموجودة: ${if (found.isEmpty()) "لا يوجد" else found.joinToString("، ")}\n\nهذا فحص بنية القالب فقط."
+                    val unknown = Regex("\\{[^}]+\\}").findAll(raw).map { it.value }.filter { token -> known.none { it.equals(token, ignoreCase = true) } }.toList()
+                    val sample = buildUssdCode(raw, "0931234567", Denomination(10.0, 10.0), currentCredentials.pin.ifBlank { "1234" }, currentCredentials.binCode.ifBlank { "5678" }, currentCredentials.distributorCode.ifBlank { "DIST" }, currentCredentials.distributorPassword.ifBlank { "PASS" })
+                    val message = buildString { append("المتغيرات المعروفة الموجودة: ${if (found.isEmpty()) "لا يوجد" else found.joinToString("، ")}"); if (unknown.isNotEmpty()) append("\\nمتغيرات غير معروفة: ${unknown.joinToString("، ")}"); append("\\n\\nمثال افتراضي بعد استبدال المتغيرات:\\n").append(sample); append("\\n\\nهذا فحص بنية فقط ولا يؤكد قبول شركة الاتصالات للكود.") }
                     AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
                         .setPositiveButton("حسناً", null).show()
                 }
@@ -1327,7 +1329,9 @@ class MainActivity : Activity() {
                         append("المتغيرات المعروفة الموجودة: ")
                         append(if (found.isEmpty()) "لا يوجد" else found.joinToString("، "))
                         if (unknown.isNotEmpty()) append("\nمتغيرات غير معروفة: ${unknown.joinToString("، ")}")
-                        append("\n\nهذا فحص بنية القالب فقط، ولا يؤكد أن الكود مقبول لدى شركة الاتصالات.")
+                        val sample = buildUssdCode(raw, "0931234567", Denomination(10.0, 10.0), currentCredentials.pin.ifBlank { "1234" }, currentCredentials.binCode.ifBlank { "5678" }, currentCredentials.distributorCode.ifBlank { "DIST" }, currentCredentials.distributorPassword.ifBlank { "PASS" })
+                        append("\\n\\nمثال افتراضي بعد استبدال المتغيرات:\\n").append(sample)
+                        append("\\n\\nهذا فحص بنية القالب فقط، ولا يؤكد أن الكود مقبول لدى شركة الاتصالات.")
                     }
                     AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
                         .setPositiveButton("حسناً", null).show()
