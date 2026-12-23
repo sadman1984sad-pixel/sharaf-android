@@ -55,6 +55,48 @@ class TransferBundlePlannerTest {
         assertTrue(options.isEmpty())
     }
 
+    @Test fun fullMtnCatalogCanPlanLargeAmounts() {
+        val fullCatalog = listOf(
+            10.0, 12.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0, 60.0, 70.0,
+            85.0, 100.0, 170.0, 200.0, 280.0, 360.0, 400.0, 500.0, 600.0, 750.0, 1000.0
+        ).map { Denomination(it, it) }
+
+        val options = planTransferBundleOptions(fullCatalog, 2000.0)
+
+        assertEquals(5, options.size)
+        assertTrue(options.all { it.plannedUnits >= 2000.0 })
+        assertTrue(options.any { it.exactMatch && it.denominations.size == 2 })
+    }
+
+    @Test fun fullSyriatelCatalogCanPlanWithoutExplosiveCombinationSearch() {
+        val fullCatalog = listOf(
+            1.92, 2.88, 3.84, 4.80, 5.76, 9.61, 20.19, 23.07, 24.03, 25.96,
+            30.76, 40.38, 45.19, 48.07, 52.88, 62.50, 68.26, 72.11, 77.88, 81.73,
+            86.53, 96.15, 100.96, 105.76, 115.38, 125.0, 130.76, 144.23, 160.57,
+            163.46, 173.07, 183.65, 192.30, 211.53, 240.38, 288.46, 317.30, 370.19,
+            432.69, 480.76, 576.92, 625.0, 721.15, 769.23, 951.92, 1057.69, 1250.0,
+            1923.07, 2115.38, 2403.84, 3846.15
+        ).map { Denomination(it, it) }
+
+        val options = planTransferBundleOptions(fullCatalog, 2000.0)
+
+        assertEquals(6, options.size)
+        assertTrue(options.all { it.plannedUnits >= 2000.0 })
+        assertTrue(options.any { it.exactMatch })
+    }
+
+    @Test fun interruptedPlanningCanBeCancelledImmediately() {
+        Thread.currentThread().interrupt()
+        try {
+            planTransferBundleOptions(denominations, 55.0)
+            throw AssertionError("Expected cancelled planning to stop")
+        } catch (_: java.util.concurrent.CancellationException) {
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
     @Test fun invalidTargetIsRejected() {
         try {
             planTransferBundleOptions(denominations, 0.0)

@@ -23,9 +23,11 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -54,6 +56,9 @@ import java.util.Calendar
 import java.util.Locale
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 private const val REQ_CALL_PHONE = 4101
 private const val REQ_READ_PHONE = 4102
@@ -71,6 +76,7 @@ private var C_BLUE = Color.rgb(190, 105, 255)
 private var C_PURPLE = Color.rgb(151, 55, 245)
 private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
 private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+private val UNRESOLVED_TEMPLATE_REGEX = Regex("\\{[^}]+\\}")
 
 private data class NavigationSnapshot(val page: String, val settingsSection: String, val selectedOtherOperatorKey: String)
 
@@ -95,6 +101,14 @@ class MainActivity : Activity() {
     private var selectedOtherOperatorKey = ""
     private var pendingCall: (() -> Unit)? = null
     private var pendingCsv = ""
+    // Expensive split-plan searches run away from Android's main/UI thread.
+    private val bundlePlannerExecutor = Executors.newSingleThreadExecutor()
+    private val bundlePlanHandler = Handler(Looper.getMainLooper())
+    private var bundlePlanGeneration = 0L
+    private var bundlePlanFuture: Future<*>? = null
+    private var pendingBundlePlanRunnable: Runnable? = null
+    private var historyDisplayLimit = 50
+    private var customerDisplayLimit = 50
 
     private lateinit var root: LinearLayout
     private lateinit var pageBody: LinearLayout
@@ -136,6 +150,29 @@ class MainActivity : Activity() {
             customers = storage.loadCustomers()
             if (currentPage == "balances") showPage("balances", remember = false)
         }
+    }
+
+    // Hide the soft keyboard when the user taps outside the active field.
+    // This lets the user reach the inline plans and scroll on compact legacy phones.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            val focused = currentFocus
+            if (focused is EditText) {
+                val location = IntArray(2)
+                focused.getLocationOnScreen(location)
+                val x = event.rawX
+                val y = event.rawY
+                val insideFocusedField =
+                    x >= location[0] && x <= location[0] + focused.width &&
+                    y >= location[1] && y <= location[1] + focused.height
+                if (!insideFocusedField) {
+                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.hideSoftInputFromWindow(focused.windowToken, 0)
+                    focused.clearFocus()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun showSplashScreen() {
@@ -268,7 +305,16 @@ class MainActivity : Activity() {
         }, matchWrap())
         panel.addView(separator())
         panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
-        drawer = PopupWindow(panel, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
+        // Make the complete drawer usable on compact and older phone displays.
+        val menuScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(panel, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        drawer = PopupWindow(menuScroll, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(GradientDrawable().apply {
                 setColor(C_PANEL)
@@ -347,16 +393,11 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(page: String, remember: Boolean = true) {
+        cancelPendingBundlePlans()
         if (remember && currentPage.isNotBlank() && currentPage != page) rememberNavigationState()
-        if (page == "transfer") {
-            val persistedCatalog = storage.loadCatalogJson()
-            if (persistedCatalog != catalogJson) {
-                runCatching { validateCatalog(persistedCatalog) }.onSuccess {
-                    catalogJson = persistedCatalog
-                    operators = it
-                }
-            }
-        }
+        // The catalog is loaded once on startup and updated by the catalog worker.
+        // Re-reading and reparsing it synchronously on every return to this page caused
+        // avoidable pauses on low-memory and older devices.
         currentPage = page
         pageTitle.text = when (page) {
             "history" -> "السجل والأرباح"
@@ -377,6 +418,20 @@ class MainActivity : Activity() {
             "codes" -> renderNetworkCodes()
             else -> renderTransfer()
         }
+    }
+
+    private fun cancelPendingBundlePlans() {
+        bundlePlanGeneration += 1L
+        pendingBundlePlanRunnable?.let { bundlePlanHandler.removeCallbacks(it) }
+        pendingBundlePlanRunnable = null
+        bundlePlanFuture?.cancel(true)
+        bundlePlanFuture = null
+    }
+
+    override fun onDestroy() {
+        cancelPendingBundlePlans()
+        bundlePlannerExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun navigateToSettingsSection(section: String, otherOperatorKey: String = "") {
@@ -574,29 +629,32 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         pageBody.addView(bundlePlansPanel, matchWrap())
+        // Keep one stable transfer-bundle identity while the same input is being edited.
+        val bundleTags = mutableMapOf<String, String>()
+        var scheduleBundlePlansRefresh: () -> Unit = {}
 
-        fun refreshBundlePlans() {
+        fun renderBundlePlans(
+            plans: List<TransferBundlePlan>,
+            phone: String,
+            op: OperatorData,
+            target: Double
+        ) {
             bundlePlansPanel.removeAllViews()
-            val phone = cleanSyrianPhone(phoneInput.text.toString())
-            val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
-            if (op == null || target == null || !target.isFinite() || target <= 0.0) {
-                bundlePlansPanel.visibility = View.GONE
-                return
-            }
-            val plans = runCatching { planTransferBundleOptions(op.denominations, target) }
-                .getOrElse {
-                    bundlePlansPanel.visibility = View.GONE
-                    return
-                }.take(3)
             if (plans.isEmpty()) {
-                bundlePlansPanel.addView(text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false), matchWrap())
+                bundlePlansPanel.addView(
+                    text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false),
+                    matchWrap()
+                )
                 bundlePlansPanel.visibility = View.VISIBLE
                 return
             }
             bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
             plans.forEachIndexed { planIndex, plan ->
-                val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
+                val tagKey = "${phone}|${op.type.key}|${formatPlainNumber(target)}|${planIndex}"
+                if (bundleTags.size > 80) bundleTags.clear()
+                val bundleTag = bundleTags.getOrPut(tagKey) {
+                    "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
+                }
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -610,16 +668,22 @@ class MainActivity : Activity() {
                 ), matchWrap())
                 plan.denominations.forEachIndexed { index, denomination ->
                     val item = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
+                        orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                        background = rounded(C_RAISED, 9)
                     }
-                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 16f, C_TEXT, true),
-                        LinearLayout.LayoutParams(0, dp(50), 1f))
-                    item.addView(button("تحويل") {
+                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 17f, C_TEXT, true), matchWrap())
+                    val transferCode = buildCode(op, phone, denomination)
+                    item.addView(text(
+                        if (transferCode.isBlank()) "أكمل بيانات الشركة في الإعدادات لإظهار الكود" else transferCode,
+                        13f, C_BLUE, true
+                    ), matchWrap())
+                    item.addView(button("تحويل بهذه الكمية") {
                         launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
-                            refreshBundlePlans()
+                            scheduleBundlePlansRefresh()
                         }
-                    }, LinearLayout.LayoutParams(dp(104), dp(50)))
+                    }, LinearLayout.LayoutParams(-1, dp(54)))
                     card.addView(item, matchWrap())
                 }
                 card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
@@ -632,6 +696,63 @@ class MainActivity : Activity() {
                 bundlePlansPanel.addView(card, matchWrap())
             }
             bundlePlansPanel.visibility = View.VISIBLE
+        }
+
+        scheduleBundlePlansRefresh = {
+            pendingBundlePlanRunnable?.let { bundlePlanHandler.removeCallbacks(it) }
+            pendingBundlePlanRunnable = null
+            bundlePlanFuture?.cancel(true)
+            bundlePlanFuture = null
+            val requestId = ++bundlePlanGeneration
+
+            val phone = cleanSyrianPhone(phoneInput.text.toString())
+            val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
+            val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
+            if (op == null || target == null || !target.isFinite() || target <= 0.0) {
+                bundlePlansPanel.removeAllViews()
+                bundlePlansPanel.visibility = View.GONE
+            } else {
+                // Give the user time to finish typing; the combinatorial planner never
+            // runs on the UI thread, so the keyboard and scrolling remain responsive.
+            bundlePlansPanel.removeAllViews()
+            bundlePlansPanel.addView(text("جارٍ تجهيز أفضل خطط التحويل…", 14f, C_MUTED, false), matchWrap())
+            bundlePlansPanel.visibility = View.VISIBLE
+            val denominationSnapshot = op.denominations.toList()
+            val task = Runnable {
+                if (requestId == bundlePlanGeneration && currentPage == "transfer") {
+                    bundlePlanFuture = bundlePlannerExecutor.submit {
+                        val result = runCatching {
+                            planTransferBundleOptions(denominationSnapshot, target)
+                                .sortedWith(
+                                    compareBy<TransferBundlePlan>({ if (it.exactMatch) 0 else 1 })
+                                        .thenBy { it.difference }
+                                        .thenBy { it.denominations.size }
+                                )
+                                .take(if (target >= 5000.0) 3 else 2)
+                        }
+                        bundlePlanHandler.post {
+                            if (requestId != bundlePlanGeneration || currentPage != "transfer" || isFinishing) {
+                                return@post
+                            }
+                            result.onSuccess { plans ->
+                                renderBundlePlans(plans, phone, op, target)
+                            }.onFailure { error ->
+                                if (error !is CancellationException) {
+                                    bundlePlansPanel.removeAllViews()
+                                    bundlePlansPanel.addView(
+                                        text(error.message ?: "تعذر إعداد خطط التحويل.", 14f, C_MUTED, false),
+                                        matchWrap()
+                                    )
+                                    bundlePlansPanel.visibility = View.VISIBLE
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pendingBundlePlanRunnable = task
+            bundlePlanHandler.postDelayed(task, 350L)
+            }
         }
 
         val autoFillSwitch = CheckBox(this).apply {
@@ -720,7 +841,7 @@ class MainActivity : Activity() {
                 toast("أكمل قالب USSD وبيانات الشركة من الإضافات ثم الإعدادات")
             } else if (code.length > 120 || code.any { it.isWhitespace() }) {
                 toast("كود USSD غير صالح؛ راجع إعدادات الشركة")
-            } else if (Regex("\\{[^}]+\\}").containsMatchIn(code)) {
+            } else if (UNRESOLVED_TEMPLATE_REGEX.containsMatchIn(code)) {
                 toast("بقي متغير غير مستبدل في كود USSD؛ راجع إعدادات الشركة")
             } else if (!code.startsWith("*") || !code.endsWith("#")) {
                 toast("صيغة USSD يجب أن تبدأ بـ * وتنتهي بـ #")
@@ -769,7 +890,7 @@ class MainActivity : Activity() {
                 buildCode(selected, phone, denom) else ""
             codePreview.tag = generatedCode.takeIf {
                 it.startsWith("*") && it.endsWith("#") &&
-                    !Regex("\\{[^}]+\\}").containsMatchIn(it) &&
+                    !UNRESOLVED_TEMPLATE_REGEX.containsMatchIn(it) &&
                     it.length <= 120 && it.none { ch -> ch.isWhitespace() }
             }
             codePreview.text = when {
@@ -818,13 +939,13 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 updateDenominations(position)
-                refreshBundlePlans()
+                scheduleBundlePlansRefresh()
             }
         }
         bundleTargetInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshBundlePlans()
+                scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -834,9 +955,12 @@ class MainActivity : Activity() {
                 refreshPreview()
             }
         }
+        // Build the phone lookup once per screen instead of scanning the full customer list
+        // on every digit typed into the recipient field.
+        val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
         fun refreshCustomerMatch(rawPhone: String) {
             val phone = cleanSyrianPhone(rawPhone)
-            val customer = customers.firstOrNull { cleanSyrianPhone(it.phone) == phone && phone.isNotBlank() }
+            val customer = if (phone.isBlank()) null else customerByPhone[phone]
             when {
                 phone.isBlank() -> {
                     customerMatchText.text = "سيظهر اسم الزبون المحفوظ عند إدخال الرقم"
@@ -885,12 +1009,13 @@ class MainActivity : Activity() {
                 }
                 refreshCustomerMatch(phone)
                 refreshPreview()
+                scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
         refreshCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
-        refreshBundlePlans()
+        scheduleBundlePlansRefresh()
     }
 
     private fun currentOperator(index: Int, entries: List<OperatorData>, phone: String): OperatorData? {
@@ -1198,7 +1323,7 @@ class MainActivity : Activity() {
     private fun isValidBundleCode(code: String): Boolean =
         code.isNotBlank() && code.length <= 120 && code.none { it.isWhitespace() } &&
             code.startsWith("*") && code.endsWith("#") &&
-            !Regex("\\{[^}]+\\}").containsMatchIn(code)
+            !UNRESOLVED_TEMPLATE_REGEX.containsMatchIn(code)
 
     private fun launchBundleStep(
         phone: String,
@@ -1265,6 +1390,7 @@ class MainActivity : Activity() {
             val current = parseHistoryDate(historyFromDate)
             DatePickerDialog(this, { _, year, month, day ->
                 historyFromDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                historyDisplayLimit = 50
                 renderHistory()
             }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).show()
         }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
@@ -1272,6 +1398,7 @@ class MainActivity : Activity() {
             val current = parseHistoryDate(historyToDate)
             DatePickerDialog(this, { _, year, month, day ->
                 historyToDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                historyDisplayLimit = 50
                 renderHistory()
             }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).show()
         }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
@@ -1281,12 +1408,14 @@ class MainActivity : Activity() {
             val today = todayKey()
             historyFromDate = today
             historyToDate = today
+            historyDisplayLimit = 50
             renderHistory()
         }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
         quickRow.addView(button("مسح التصفية") {
             historyFromDate = ""
             historyToDate = ""
             historySearchQuery = ""
+            historyDisplayLimit = 50
             renderHistory()
         }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
         pageBody.addView(quickRow)
@@ -1299,13 +1428,14 @@ class MainActivity : Activity() {
 
         fun renderResults() {
             val query = historySearchQuery.trim().lowercase(Locale.ROOT)
+            val customerNameByPhone = customers.associate { it.phone to it.name.lowercase(Locale.ROOT) }
             val filtered = records.filter { record ->
                 val date = record.dateTimeText.take(10)
                 val matchesSearch = query.isBlank() ||
                     record.phone.lowercase(Locale.ROOT).contains(query) ||
                     record.operator.displayName.lowercase(Locale.ROOT).contains(query) ||
                     record.operator.key.lowercase(Locale.ROOT).contains(query) ||
-                    customers.any { it.phone == record.phone && it.name.lowercase(Locale.ROOT).contains(query) }
+                    (customerNameByPhone[record.phone]?.contains(query) == true)
                 val matchesStart = historyFromDate.isBlank() || date >= historyFromDate
                 val matchesEnd = historyToDate.isBlank() || date <= historyToDate
                 matchesSearch && matchesStart && matchesEnd
@@ -1324,7 +1454,8 @@ class MainActivity : Activity() {
             if (filtered.isEmpty()) {
                 results.addView(text("لا توجد عمليات تطابق البحث أو الفترة المحددة.", 14f, C_MUTED, false))
             }
-            filtered.forEach { record ->
+            val visibleRecords = filtered.take(historyDisplayLimit)
+            visibleRecords.forEach { record ->
                 val item = cardColumn()
                 item.addView(text(record.phone, 17f, C_TEXT, true))
                 item.addView(text("${record.operator.displayName} • ${record.dateTimeText}", 12f, C_MUTED, false))
@@ -1356,12 +1487,20 @@ class MainActivity : Activity() {
                 item.addView(row)
                 results.addView(item)
             }
+            if (visibleRecords.size < filtered.size) {
+                val remaining = filtered.size - visibleRecords.size
+                results.addView(button("عرض 50 عملية إضافية (المتبقي $remaining)") {
+                    historyDisplayLimit = (historyDisplayLimit + 50).coerceAtMost(filtered.size)
+                    renderResults()
+                }, matchWrap())
+            }
         }
 
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 historySearchQuery = s?.toString().orEmpty()
+                historyDisplayLimit = 50
                 renderResults()
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -1588,10 +1727,11 @@ class MainActivity : Activity() {
                 query.isBlank() || it.name.lowercase(Locale.ROOT).contains(query) || it.phone.contains(query)
             }.sortedBy { it.name.lowercase(Locale.ROOT) }
             list.removeAllViews()
+            val visibleCustomers = filtered.take(customerDisplayLimit)
             if (filtered.isEmpty()) {
                 list.addView(text(if (customers.isEmpty()) "لا يوجد زبائن بعد. أضف زبوناً يدوياً أو من جهات الاتصال." else "لا توجد أسماء تطابق البحث.", 14f, C_MUTED, false))
             }
-            filtered.forEach { customer ->
+            visibleCustomers.forEach { customer ->
                 val card = cardColumn()
                 card.addView(text(customer.name, 17f, C_TEXT, true))
                 card.addView(text(customer.phone, 13f, C_MUTED, false))
@@ -1625,11 +1765,19 @@ class MainActivity : Activity() {
                 card.addView(row)
                 list.addView(card)
             }
+            if (visibleCustomers.size < filtered.size) {
+                val remaining = filtered.size - visibleCustomers.size
+                list.addView(button("عرض 50 زبوناً إضافياً (المتبقي $remaining)") {
+                    customerDisplayLimit = (customerDisplayLimit + 50).coerceAtMost(filtered.size)
+                    renderList(queryRaw)
+                }, matchWrap())
+            }
         }
 
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                customerDisplayLimit = 50
                 renderList(s?.toString().orEmpty())
             }
             override fun afterTextChanged(s: Editable?) {}
