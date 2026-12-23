@@ -726,6 +726,9 @@ class MainActivity : Activity() {
         val categoryAdapter = ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
         )
+        // Track which carrier owns the visible category list. Phone-prefix detection
+        // must switch both the selected carrier and its denominations, not only its badge.
+        var categoryOperatorKey = ""
         val bundleTargetInput = AutoCompleteTextView(this).apply {
             hint = "اختر فئة أو اكتب المبلغ"
             setTextColor(C_TEXT)
@@ -1025,6 +1028,17 @@ class MainActivity : Activity() {
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
             val selectedIndex = opEntries.indexOfFirst { it.type == selected?.type }
+            val selectedKey = selected?.type?.key.orEmpty()
+            if (selectedKey != categoryOperatorKey) {
+                categoryOperatorKey = selectedKey
+                val categoryLabels = selected?.denominations?.map { it.formatUnits() }.orEmpty()
+                categoryAdapter.clear()
+                categoryAdapter.addAll(categoryLabels)
+                categoryAdapter.notifyDataSetChanged()
+                bundleTargetInput.setText("", false)
+                bundlePlansPanel.removeAllViews()
+                bundlePlansPanel.visibility = View.GONE
+            }
             listOf(syriatelMark, mtnMark).forEach { mark ->
                 val info = mark.tag as? Pair<*, *>
                 val active = info?.first == selectedIndex
@@ -1070,6 +1084,12 @@ class MainActivity : Activity() {
 
         fun updateDenominations(operatorIndex: Int) {
             val op = opEntries.getOrNull(operatorIndex)
+            val key = op?.type?.key.orEmpty()
+            if (key == categoryOperatorKey) {
+                refreshPreview()
+                return
+            }
+            categoryOperatorKey = key
             val categoryLabels = op?.denominations?.map { it.formatUnits() }.orEmpty()
             categoryAdapter.clear()
             categoryAdapter.addAll(categoryLabels)
