@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
@@ -61,13 +62,13 @@ private const val REQ_PICK_CONTACT = 4104
 private const val REQ_BALANCE_PERMISSION = 4105
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
-private val C_BG = Color.rgb(9, 13, 22)
-private val C_PANEL = Color.rgb(20, 28, 43)
-private val C_RAISED = Color.rgb(27, 39, 58)
-private val C_TEXT = Color.rgb(220, 228, 242)
-private val C_MUTED = Color.rgb(154, 169, 192)
-private val C_BLUE = Color.rgb(190, 105, 255)
-private val C_PURPLE = Color.rgb(151, 55, 245)
+private var C_BG = Color.rgb(9, 13, 22)
+private var C_PANEL = Color.rgb(20, 28, 43)
+private var C_RAISED = Color.rgb(27, 39, 58)
+private var C_TEXT = Color.rgb(220, 228, 242)
+private var C_MUTED = Color.rgb(154, 169, 192)
+private var C_BLUE = Color.rgb(190, 105, 255)
+private var C_PURPLE = Color.rgb(151, 55, 245)
 private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
 private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -110,6 +111,7 @@ class MainActivity : Activity() {
         }
         storage = LocalStorage(this)
         settings = storage.loadSettings()
+        applyThemePalette(settings.darkMode)
         catalogJson = storage.loadCatalogJson()
         operators = runCatching { validateCatalog(catalogJson) }
             .getOrElse { validateCatalog(DEFAULT_CATALOG_JSON) }
@@ -148,7 +150,7 @@ class MainActivity : Activity() {
         }
         // The launcher and splash deliberately use the exact same artwork.
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_sharaf_icon)
+            setImageResource(R.drawable.ic_sharaf_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "شرف لتحويل الاتصالات"
         }
@@ -164,6 +166,15 @@ class MainActivity : Activity() {
             setShadowLayer(dp(8).toFloat(), 0f, 0f, C_PURPLE)
             setPadding(dp(8), dp(10), dp(8), dp(18))
         }
+        splash.addView(text("شرف", 30f, Color.rgb(236, 226, 248), true).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, C_PURPLE)
+            setPadding(0, dp(2), 0, dp(2))
+        }, LinearLayout.LayoutParams(-1, -2))
+        splash.addView(text("لتحويل الرصيد", 18f, Color.rgb(190, 105, 255), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(10))
+        }, LinearLayout.LayoutParams(-1, -2))
         splash.addView(slogan, LinearLayout.LayoutParams(-1, -2))
         val versionName = runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
@@ -196,6 +207,19 @@ class MainActivity : Activity() {
         backButton = navButton("رجوع") { navigateBack() }
         bar.addView(backButton, LinearLayout.LayoutParams(dp(72), dp(40)).apply { leftMargin = dp(8) })
         root.addView(bar)
+
+        val appearanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(2), dp(12), dp(8))
+        }
+        appearanceRow.addView(navButton(if (settings.silentMode) "الصامت: مفعّل" else "الصامت: متوقف") {
+            toggleSilentMode()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
+        appearanceRow.addView(navButton(if (settings.darkMode) "المظهر: داكن" else "المظهر: فاتح") {
+            toggleDarkMode()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
+        root.addView(appearanceRow)
 
         val divider = View(this).apply { setBackgroundColor(C_RAISED) }
         root.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
@@ -243,6 +267,12 @@ class MainActivity : Activity() {
             }, matchWrap())
         }
         panel.addView(separator())
+        panel.addView(text("أكواد سيريتل", 15f, C_BLUE, true))
+        panel.addView(button("إهداء الرصيد — إهداء الباقات") {
+            drawer.dismiss()
+            confirmAndOpenDialer("إهداء الرصيد", SYRIATEL_GIFT_BALANCE_CODE)
+        }, matchWrap())
+        panel.addView(separator())
         panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
         drawer = PopupWindow(panel, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
             isOutsideTouchable = true
@@ -252,6 +282,64 @@ class MainActivity : Activity() {
             })
             if (Build.VERSION.SDK_INT >= 21) elevation = dp(12).toFloat()
             showAtLocation(root, Gravity.TOP or Gravity.RIGHT, dp(8), dp(8))
+        }
+    }
+
+    private fun applyThemePalette(dark: Boolean) {
+        if (dark) {
+            C_BG = Color.rgb(9, 7, 17)
+            C_PANEL = Color.rgb(24, 17, 36)
+            C_RAISED = Color.rgb(48, 35, 65)
+            C_TEXT = Color.rgb(238, 231, 247)
+            C_MUTED = Color.rgb(174, 160, 194)
+            C_BLUE = Color.rgb(205, 151, 255)
+            C_PURPLE = Color.rgb(145, 64, 220)
+        } else {
+            C_BG = Color.rgb(247, 244, 251)
+            C_PANEL = Color.rgb(255, 255, 255)
+            C_RAISED = Color.rgb(224, 213, 237)
+            C_TEXT = Color.rgb(40, 29, 52)
+            C_MUTED = Color.rgb(111, 96, 128)
+            C_BLUE = Color.rgb(126, 54, 178)
+            C_PURPLE = Color.rgb(103, 39, 151)
+        }
+        if (Build.VERSION.SDK_INT >= 21) runCatching {
+            window.statusBarColor = C_BG
+            window.navigationBarColor = C_BG
+        }
+    }
+
+    private fun persistUiSettings(updated: AppSettings): Boolean {
+        val saved = storage.saveSettings(updated)
+        val restored = storage.loadSettings()
+        val verified = saved &&
+            restored.darkMode == updated.darkMode &&
+            restored.silentMode == updated.silentMode &&
+            restored.autoFillDenomination == updated.autoFillDenomination
+        if (verified) {
+            settings = restored
+            return true
+        }
+        toast("تعذر حفظ إعدادات الواجهة والتحقق منها")
+        return false
+    }
+
+    private fun toggleSilentMode() {
+        val updated = settings.copy(silentMode = !settings.silentMode)
+        if (persistUiSettings(updated)) {
+            val page = currentPage.ifBlank { "transfer" }
+            buildShell()
+            showPage(page, remember = false)
+        }
+    }
+
+    private fun toggleDarkMode() {
+        val updated = settings.copy(darkMode = !settings.darkMode)
+        if (persistUiSettings(updated)) {
+            applyThemePalette(settings.darkMode)
+            val page = currentPage.ifBlank { "transfer" }
+            buildShell()
+            showPage(page, remember = false)
         }
     }
 
@@ -347,22 +435,60 @@ class MainActivity : Activity() {
         val opSpinner = spinner(opEntries.map { it.name })
         pageBody.addView(opSpinner, matchWrap())
 
-        pageBody.addView(label("الرصيد"))
-        val denomSpinner = spinner(emptyList())
-        pageBody.addView(denomSpinner, matchWrap())
-
-        val priceCard = cardColumn()
-        priceCard.addView(text("السعر النهائي بعد الربح", 14f, C_MUTED, true))
-        val priceText = text("اختر الشركة وفئة الرصيد", 25f, C_BLUE, true)
-        priceCard.addView(priceText)
-        val breakdown = text("يُحسب السعر تلقائياً وفق إعداداتك", 12f, C_MUTED, false)
-        priceCard.addView(breakdown)
-        pageBody.addView(priceCard)
-
-        pageBody.addView(label("الكمية الإجمالية المطلوبة (وحدات)"))
-        val bundleTargetInput = edit("مثال: 100", false,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val bundleTargetInput = edit("مثال: 2000", false,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
+            textSize = 20f
+            minHeight = dp(56)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+        }
+        pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
         pageBody.addView(bundleTargetInput, matchWrap())
+        pageBody.addView(text(
+            "أدخل كامل الكمية المطلوبة؛ سيقترح شرف تركيبة مطابقة أو أقرب مجموع أعلى من فئة إلى ثلاث فئات.",
+            11f, C_MUTED, false
+        ), matchWrap())
+
+        val autoFillSwitch = CheckBox(this).apply {
+            text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
+            textSize = 13f
+            setTextColor(C_TEXT)
+            isChecked = settings.autoFillDenomination
+            setPadding(0, dp(4), 0, dp(4))
+            setSoundEffectsEnabled(!settings.silentMode)
+        }
+        pageBody.addView(autoFillSwitch, matchWrap())
+        val balancePriceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val balanceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(C_PANEL, 12)
+        }
+        balanceColumn.addView(label("الرصيد / الفئة"))
+        val denomSpinner = spinner(emptyList())
+        balanceColumn.addView(denomSpinner, matchWrap())
+        val priceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(C_PANEL, 12)
+        }
+        priceColumn.addView(label("السعر النهائي"))
+        val balanceText = text("—", 22f, C_TEXT, true)
+        balanceColumn.addView(balanceText)
+        val priceText = text("—", 22f, C_BLUE, true)
+        priceColumn.addView(priceText)
+        val breakdown = text("يُحسب وفق إعداداتك", 10f, C_MUTED, false)
+        priceColumn.addView(breakdown)
+        balancePriceRow.addView(balanceColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            rightMargin = dp(4)
+        })
+        balancePriceRow.addView(priceColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            leftMargin = dp(4)
+        })
+        pageBody.addView(balancePriceRow, matchWrap())
 
         pageBody.addView(label("كود التحويل الكامل — للعرض أمام البائع"))
         val codePreview = TextView(this).apply {
@@ -484,17 +610,24 @@ class MainActivity : Activity() {
                 else -> generatedCode
             }
             if (selected == null) {
-                priceText.text = "اختر الشركة وفئة الرصيد"
-                breakdown.text = "يُحسب السعر تلقائياً وفق إعداداتك"
+                balanceText.text = "—"
+                priceText.text = "—"
+                breakdown.text = "اختر الشركة أولاً"
             } else if (denomSpinner.selectedItemPosition <= 0 || denom == null) {
+                balanceText.text = "—"
                 priceText.text = "—"
                 breakdown.text = selected.name + " • اختر فئة الرصيد"
+            } else if (!autoFillSwitch.isChecked) {
+                balanceText.text = "—"
+                priceText.text = "—"
+                breakdown.text = "التعبئة التلقائية متوقفة"
             } else {
                 val price = calculatePrice(selected, denom)
+                balanceText.text = denom.formatUnits()
                 priceText.text = price?.third?.let { formatPlainNumber(it) + " ل.س" }
                     ?: "أدخل سعر الصرف في الإعدادات"
                 breakdown.text = if (price == null) "تعذر حساب السعر" else
-                    "التكلفة: " + formatPlainNumber(price.first) + " • الربح: " + formatPlainNumber(price.second) + " ل.س"
+                    "التكلفة: " + formatPlainNumber(price.first) + " • الربح: " + formatPlainNumber(price.second)
             }
         }
 
@@ -550,6 +683,19 @@ class MainActivity : Activity() {
             }
         }
 
+        autoFillSwitch.setOnCheckedChangeListener { _, checked ->
+            if (settings.autoFillDenomination != checked) {
+                if (persistUiSettings(settings.copy(autoFillDenomination = checked))) refreshPreview()
+                else {
+                    autoFillSwitch.setOnCheckedChangeListener(null)
+                    autoFillSwitch.isChecked = settings.autoFillDenomination
+                    autoFillSwitch.setOnCheckedChangeListener { _, value ->
+                        if (persistUiSettings(settings.copy(autoFillDenomination = value))) refreshPreview()
+                    }
+                }
+            } else refreshPreview()
+        }
+
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -575,13 +721,17 @@ class MainActivity : Activity() {
 
     private fun buildCode(op: OperatorData?, phone: String, denom: Denomination?): String {
         if (op == null) return ""
-        // Carrier-published interactive transfer menus are safe fallbacks when a reseller template is not configured.
+        val credentials = settings.credentialsFor(op.type.key)
+        if (op.type.key == OperatorType.SYRIATEL.key) {
+            val selectedDenomination = denom ?: return ""
+            return runCatching {
+                buildSyriatelTransferCode(credentials, phone, selectedDenomination)
+            }.getOrDefault("")
+        }
         val template = when (op.type.key) {
-            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*1233#" }
             OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> op.ussdTemplate
         }
-        val credentials = settings.credentialsFor(op.type.key)
         if (op.type.key == OperatorType.MTN.key && credentials.pin.isBlank()) return ""
         return buildUssdCode(template, phone, denom, credentials.pin, credentials.binCode,
             credentials.distributorCode, credentials.distributorPassword)
@@ -2042,6 +2192,7 @@ class MainActivity : Activity() {
         setTextColor(Color.WHITE)
         background = rounded(C_RAISED, 12)
         setOnClickListener { action() }
+        setSoundEffectsEnabled(!settings.silentMode)
         minHeight = dp(44)
         setPadding(dp(8), dp(4), dp(8), dp(4))
     }
