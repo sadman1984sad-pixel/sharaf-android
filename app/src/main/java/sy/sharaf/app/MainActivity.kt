@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         val slogan = TextView(this).apply {
             text = "كل تحويل… بثقة ووضوح"
             gravity = Gravity.CENTER
-            textSize = 18f
+            textSize = 21f
             setTextColor(Color.rgb(220, 190, 255))
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setShadowLayer(dp(8).toFloat(), 0f, 0f, C_PURPLE)
@@ -200,12 +200,12 @@ class MainActivity : Activity() {
         brand.addView(text("شرف", 24f, C_TEXT, true))
         brand.addView(text("أداة تحويل الرصيد", 12f, C_MUTED, false))
         val menuButton = navButton("☰") { showSideMenu() }
-        bar.addView(menuButton, LinearLayout.LayoutParams(dp(44), dp(40)).apply { rightMargin = dp(8) })
+        bar.addView(menuButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
         bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         pageTitle = text("التحويل", 15f, C_BLUE, true)
         bar.addView(pageTitle)
         backButton = navButton("رجوع") { navigateBack() }
-        bar.addView(backButton, LinearLayout.LayoutParams(dp(72), dp(40)).apply { leftMargin = dp(8) })
+        bar.addView(backButton, LinearLayout.LayoutParams(dp(80), dp(48)).apply { leftMargin = dp(8) })
         root.addView(bar)
 
         val appearanceRow = LinearLayout(this).apply {
@@ -215,10 +215,10 @@ class MainActivity : Activity() {
         }
         appearanceRow.addView(navButton(if (settings.silentMode) "الصامت: مفعّل" else "الصامت: متوقف") {
             toggleSilentMode()
-        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
         appearanceRow.addView(navButton(if (settings.darkMode) "المظهر: داكن" else "المظهر: فاتح") {
             toggleDarkMode()
-        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
         root.addView(appearanceRow)
 
         val divider = View(this).apply { setBackgroundColor(C_RAISED) }
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         }
         pageBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(20))
+            setPadding(dp(16), dp(14), dp(16), dp(24))
         }
         scroll.addView(pageBody)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -509,7 +509,7 @@ class MainActivity : Activity() {
             ))
         )
         val provider = spinner(listOf("سيريتل Syriatel", "MTN"))
-        provider.minimumHeight = dp(58)
+        provider.minimumHeight = dp(64)
         pageBody.addView(label("الشركة"))
         pageBody.addView(provider, matchWrap())
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -577,8 +577,8 @@ class MainActivity : Activity() {
 
         val bundleTargetInput = edit("مثال: 2000", false,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
-            textSize = 20f
-            minHeight = dp(56)
+            textSize = 21f
+            minHeight = dp(64)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
         }
         pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
@@ -590,15 +590,17 @@ class MainActivity : Activity() {
 
         val autoFillSwitch = CheckBox(this).apply {
             text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
-            textSize = 13f
+            textSize = 19f
+            minHeight = dp(52)
             setTextColor(C_TEXT)
             isChecked = settings.autoFillDenomination
-            setPadding(0, dp(4), 0, dp(4))
+            setPadding(0, dp(8), 0, dp(8))
             setSoundEffectsEnabled(!settings.silentMode)
         }
         pageBody.addView(autoFillSwitch, matchWrap())
+        val compactWidth = isCompactWidth()
         val balancePriceRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (compactWidth) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
@@ -622,18 +624,20 @@ class MainActivity : Activity() {
         priceColumn.addView(priceText)
         val breakdown = text("يُحسب وفق إعداداتك", 10f, C_MUTED, false)
         priceColumn.addView(breakdown)
-        balancePriceRow.addView(balanceColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            rightMargin = dp(4)
-        })
-        balancePriceRow.addView(priceColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            leftMargin = dp(4)
-        })
+        val balanceParams = if (compactWidth) {
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        } else LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) }
+        val priceParams = if (compactWidth) {
+            LinearLayout.LayoutParams(-1, -2)
+        } else LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) }
+        balancePriceRow.addView(balanceColumn, balanceParams)
+        balancePriceRow.addView(priceColumn, priceParams)
         pageBody.addView(balancePriceRow, matchWrap())
 
         pageBody.addView(label("كود التحويل الكامل — للعرض أمام البائع"))
         val codePreview = TextView(this).apply {
             text = "أدخل رقم الهاتف واختر الشركة وفئة الرصيد لعرض الكود كاملاً"
-            textSize = 18f
+            textSize = 21f
             setTextColor(C_TEXT)
             setBackground(rounded(C_PANEL, 12))
             setPadding(dp(14), dp(16), dp(14), dp(16))
@@ -720,11 +724,11 @@ class MainActivity : Activity() {
                     .show()
             }
         }.apply {
-            textSize = 18f
-            minHeight = dp(58)
+            textSize = 21f
+            minHeight = dp(64)
             background = rounded(Color.rgb(32, 105, 220), 16)
         }
-        pageBody.addView(transferButton, LinearLayout.LayoutParams(-1, dp(58)).apply {
+        pageBody.addView(transferButton, LinearLayout.LayoutParams(-1, dp(64)).apply {
             topMargin = dp(8)
             bottomMargin = dp(16)
         })
@@ -1231,14 +1235,14 @@ class MainActivity : Activity() {
                 historyFromDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
                 renderHistory()
             }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).show()
-        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
         dateRow.addView(button("إلى: ${dateLabel(historyToDate, "النهاية")}") {
             val current = parseHistoryDate(historyToDate)
             DatePickerDialog(this, { _, year, month, day ->
                 historyToDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
                 renderHistory()
             }, current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH)).show()
-        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
         pageBody.addView(dateRow)
         val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         quickRow.addView(button("عمليات اليوم") {
@@ -1246,13 +1250,13 @@ class MainActivity : Activity() {
             historyFromDate = today
             historyToDate = today
             renderHistory()
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
         quickRow.addView(button("مسح التصفية") {
             historyFromDate = ""
             historyToDate = ""
             historySearchQuery = ""
             renderHistory()
-        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
         pageBody.addView(quickRow)
         pageBody.addView(button("تصدير النتائج المعروضة إلى Excel / CSV") {
             exportCsv(historyFilteredRecords)
@@ -1299,15 +1303,15 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 if (record.status == TransferStatus.PENDING) {
                     row.addView(button("تأكيد النجاح") { updateRecord(record.id, TransferStatus.SUCCEEDED) },
-                        LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+                        LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
                     row.addView(button("تأكيد الفشل") { updateRecord(record.id, TransferStatus.FAILED) },
-                        LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+                        LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
                 } else {
                     row.addView(button("تغيير الحالة") {
                         val names = arrayOf("بانتظار التأكيد", "ناجحة", "فاشلة")
                         AlertDialog.Builder(this).setTitle("تعديل حالة العملية")
                             .setItems(names) { _, which -> updateRecord(record.id, TransferStatus.values()[which]) }.show()
-                    }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                    }, LinearLayout.LayoutParams(0, dp(54), 1f))
                 }
                 row.addView(button("حذف") {
                     AlertDialog.Builder(this).setMessage("حذف هذه العملية؟").setNegativeButton("إلغاء", null)
@@ -1316,7 +1320,7 @@ class MainActivity : Activity() {
                             storage.saveRecords(records)
                             renderHistory()
                         }.show()
-                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6) })
+                }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(6) })
                 item.addView(row)
                 results.addView(item)
             }
@@ -1533,13 +1537,13 @@ class MainActivity : Activity() {
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(button("إضافة يدوية") { showCustomerDialog() },
-            LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(4) })
+            LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
         actions.addView(button("من جهات الاتصال") {
             runCatching {
                 val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
                 startActivityForResult(intent, REQ_PICK_CONTACT)
             }.onFailure { toast("تعذر فتح جهات الاتصال: ${it.message ?: "خطأ"}") }
-        }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
         pageBody.addView(actions)
         pageBody.addView(text("عدد الزبائن المحفوظين: ${customers.size}", 12f, C_BLUE, true))
 
@@ -1559,13 +1563,24 @@ class MainActivity : Activity() {
                 val card = cardColumn()
                 card.addView(text(customer.name, 17f, C_TEXT, true))
                 card.addView(text(customer.phone, 13f, C_MUTED, false))
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val compactActions = isCompactWidth()
+                val row = LinearLayout(this).apply {
+                    orientation = if (compactActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                }
+                fun customerActionParams(index: Int) = if (compactActions) {
+                    LinearLayout.LayoutParams(-1, dp(54)).apply {
+                        if (index < 2) bottomMargin = dp(4)
+                    }
+                } else LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                    leftMargin = if (index == 0) 0 else dp(3)
+                    rightMargin = if (index == 2) 0 else dp(3)
+                }
                 row.addView(button("اختيار للتحويل") {
                     pendingTransferPhone = customer.phone
                     showPage("transfer")
-                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(3) })
+                }, customerActionParams(0))
                 row.addView(button("تعديل") { showCustomerDialog(customer) },
-                    LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+                    customerActionParams(1))
                 row.addView(button("حذف") {
                     AlertDialog.Builder(this).setMessage("حذف الزبون ${customer.name} من الدليل؟")
                         .setNegativeButton("إلغاء", null)
@@ -1574,7 +1589,7 @@ class MainActivity : Activity() {
                             storage.saveCustomers(customers)
                             renderCustomers()
                         }.show()
-                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3) })
+                }, customerActionParams(2))
                 card.addView(row)
                 list.addView(card)
             }
@@ -1667,7 +1682,10 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         pageBody.addView(text("إعدادات شرف", 19f, C_TEXT, true))
         pageBody.addView(text("كل شركة لها بيانات اتصال مستقلة. اختر تبويب الشركة التي تريد تعديلها.", 12f, C_MUTED, false))
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val compactTabs = isCompactWidth()
+        val tabs = LinearLayout(this).apply {
+            orientation = if (compactTabs) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        }
         listOf(
             "general" to "عام",
             "mtn" to "MTN",
@@ -1677,9 +1695,12 @@ class MainActivity : Activity() {
             val tab = navButton(title) {
                 navigateToSettingsSection(key)
             }
-            tabs.addView(tab, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            val tabParams = if (compactTabs) {
+                LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(4) }
+            } else LinearLayout.LayoutParams(0, dp(54), 1f).apply {
                 leftMargin = dp(2); rightMargin = dp(2)
-            })
+            }
+            tabs.addView(tab, tabParams)
         }
         pageBody.addView(tabs, matchWrap())
         pageBody.addView(separator())
@@ -1971,12 +1992,12 @@ class MainActivity : Activity() {
             val sim1 = RadioButton(this).apply {
                 id = 0x534801
                 text = "الشريحة الأولى"
-                textSize = 15f
+                textSize = 19f
             }
             val sim2 = RadioButton(this).apply {
                 id = 0x534802
                 text = "الشريحة الثانية"
-                textSize = 15f
+                textSize = 19f
             }
             simGroup.addView(sim1, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             simGroup.addView(sim2, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -2512,18 +2533,19 @@ class MainActivity : Activity() {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
-        textSize = 19f
+        textSize = 21f
         this.inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(C_PANEL, 10)
         setRtlCompat(this, false)
-        minHeight = dp(58)
+        minHeight = dp(64)
     }
 
     private fun spinner(entries: List<String>): Spinner = Spinner(this).apply {
         adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, entries)
         background = rounded(C_PANEL, 10)
-        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        minimumHeight = dp(64)
     }
 
     private fun label(value: String) = text(value, 14f, C_TEXT, true).apply {
@@ -2532,7 +2554,7 @@ class MainActivity : Activity() {
 
     private fun text(value: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
         setText(value)
-        textSize = size
+        textSize = when { size < 12f -> 13f; size < 16f -> size + 2f; else -> size + 1f }
         setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.RIGHT
@@ -2543,17 +2565,17 @@ class MainActivity : Activity() {
     private fun button(value: String, action: () -> Unit): Button = Button(this).apply {
         setText(value)
         isAllCaps = false
-        textSize = 17f
+        textSize = 19f
         setTextColor(Color.WHITE)
         background = rounded(C_RAISED, 12)
         setOnClickListener { action() }
         setSoundEffectsEnabled(!settings.silentMode)
-        minHeight = dp(56)
+        minHeight = dp(64)
         setPadding(dp(8), dp(4), dp(8), dp(4))
     }
 
     private fun navButton(value: String, action: () -> Unit): Button = button(value, action).apply {
-        textSize = 12f
+        textSize = 15f
         setTextColor(C_BLUE)
         background = rounded(C_PANEL, 8)
     }
@@ -2577,6 +2599,7 @@ class MainActivity : Activity() {
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+    private fun isCompactWidth(): Boolean = resources.configuration.screenWidthDp < 380
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
     private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
