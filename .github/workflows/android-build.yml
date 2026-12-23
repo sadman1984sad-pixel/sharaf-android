@@ -40,8 +40,8 @@ jobs:
       - name: Verify APK package, version and signature
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          aapt dump badging "$APK" | grep -F "package: name='sy.sharaf.app' versionCode='9' versionName='1.8'"
-          apksigner verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='sy.sharaf.app' versionCode='9' versionName='1.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
 
       - name: Upload test APK
