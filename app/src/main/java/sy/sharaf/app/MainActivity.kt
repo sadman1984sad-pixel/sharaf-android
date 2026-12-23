@@ -1025,7 +1025,10 @@ class MainActivity : Activity() {
 
         fun refreshPhoneSuggestions(rawPhone: String) {
             if (applyingPhoneSuggestion) return
-            val query = normalizeDigits(rawPhone).filter { it.isDigit() }
+            // Keep the user's numeral script in the suggestion prefix so Android's
+            // built-in autocomplete filter also works while typing Arabic-Indic digits.
+            val rawQuery = rawPhone.filter { it.isDigit() }
+            val query = normalizeDigits(rawQuery)
             phoneSuggestionAdapter.clear()
             visiblePhoneSuggestionNumbers.clear()
             if (query.length < 3) {
@@ -1035,7 +1038,7 @@ class MainActivity : Activity() {
             val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
             matches.forEach { customer ->
                 visiblePhoneSuggestionNumbers.add(cleanSyrianPhone(customer.phone))
-                phoneSuggestionAdapter.add(query + "  •  " + customer.name + "  •  " + customer.phone)
+                phoneSuggestionAdapter.add(rawQuery + "  •  " + customer.name + "  •  " + customer.phone)
             }
             phoneSuggestionAdapter.notifyDataSetChanged()
             if (matches.isNotEmpty() && phoneInput.hasFocus()) {
