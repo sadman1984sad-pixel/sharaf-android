@@ -205,7 +205,7 @@ class MainActivity : Activity() {
         }
         splash.addView(providers)
         val slogan = TextView(this).apply {
-            text = "#خلي_التحويل_أسهل"
+            text = "كل تحويل… بثقة ووضوح"
             gravity = Gravity.CENTER
             textSize = 17f
             setTextColor(Color.rgb(218, 183, 255))
