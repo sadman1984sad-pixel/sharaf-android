@@ -8,6 +8,27 @@ class SyriatelTransferCodeTest {
         assertEquals("*1233#", SYRIATEL_GIFT_BALANCE_CODE)
     }
 
+    @Test fun abiliServiceMenuCodeMatchesSuppliedFormat() {
+        assertEquals("*115#", SYRIATEL_ABILI_MENU_CODE)
+    }
+
+    @Test fun unitBalanceCodeUsesConfiguredBAndCValues() {
+        val code = buildSyriatelServiceCode(
+            "balance",
+            OperatorCredentials(serviceB = "123", serviceC = "456")
+        )
+        assertEquals("*150*2*123*456*1#", code)
+    }
+
+    @Test fun pinChangeCodeRepeatsNewPin() {
+        val code = buildSyriatelServiceCode(
+            "change_pin",
+            OperatorCredentials(serviceB = "123", serviceC = "456"),
+            "7890"
+        )
+        assertEquals("*150*4*123*456*7890*7890#", code)
+    }
+
     @Test fun configuredSyriatelPlaceholdersAreSubstitutedIndividually() {
         val code = buildUssdCode(
             "*150*1*{C}*1*{E}*{D}*{D}*1#",
