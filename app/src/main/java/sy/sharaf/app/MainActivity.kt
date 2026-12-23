@@ -997,7 +997,7 @@ class MainActivity : Activity() {
     private fun isValidBundleCode(code: String): Boolean =
         code.isNotBlank() && code.length <= 120 && code.none { it.isWhitespace() } &&
             code.startsWith("*") && code.endsWith("#") &&
-            !Regex("\\\\{[^}]+\\\\}").containsMatchIn(code)
+            !Regex("\\{[^}]+\\}").containsMatchIn(code)
 
     private fun launchBundleStep(
         phone: String,
