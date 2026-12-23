@@ -1669,7 +1669,10 @@ class MainActivity : Activity() {
             ))
             if (snapshot.updatedAt > 0L) {
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(snapshot.updatedAt))
-                card.addView(text("آخر قراءة مؤكدة: $stamp", 12f, C_MUTED, false))
+                card.addView(text(
+                    if (snapshot.amount != null) "آخر قراءة رقمية مؤكدة: $stamp" else "آخر رد من الشركة (لم يُستخرج منه رقم): $stamp",
+                    12f, C_MUTED, false
+                ))
             }
             card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 14f, C_TEXT, true))
             card.addView(text("الربح المحقق من هذه الشركة: ${formatPlainNumber(profit)} ل.س", 14f, C_BLUE, true))
@@ -1851,6 +1854,19 @@ class MainActivity : Activity() {
                 "على هذا الهاتف القديم يتوفر الفحص اليدوي: افتح كود الشركة من بطاقة الشريحة، واختر SIM المناسبة، ثم أدخل الرصيد الذي ظهر واحفظه. الفحص التلقائي لرد USSD غير مدعوم هنا.",
             12f, C_MUTED, false
         ))
+
+        if (Build.VERSION.SDK_INT >= 26) {
+            pageBody.addView(button("إعدادات إشعارات شرف") {
+                runCatching {
+                    val intent = Intent("android.settings.APP_NOTIFICATION_SETTINGS").apply {
+                        putExtra("android.provider.extra.APP_PACKAGE", packageName)
+                        putExtra("app_package", packageName)
+                        putExtra("app_uid", applicationInfo.uid)
+                    }
+                    startActivity(intent)
+                }.onFailure { toast("افتح إعدادات التطبيقات ثم إشعارات شرف لتفعيل التنبيهات") }
+            }, matchWrap())
+        }
 
         pageBody.addView(separator())
         pageBody.addView(text("سجل قراءات الرصيد", 18f, C_TEXT, true))
