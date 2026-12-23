@@ -656,7 +656,6 @@ class MainActivity : Activity() {
         val phoneSuggestionAdapter = ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
         )
-        val visiblePhoneSuggestionNumbers = mutableListOf<String>()
         val phoneInput = AutoCompleteTextView(this).apply {
             hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
             setTextColor(C_TEXT)
@@ -1141,15 +1140,15 @@ class MainActivity : Activity() {
             val rawQuery = rawPhone.filter { it.isDigit() }
             val query = normalizeDigits(rawQuery)
             phoneSuggestionAdapter.clear()
-            visiblePhoneSuggestionNumbers.clear()
             if (query.length < 3) {
                 phoneInput.dismissDropDown()
                 return
             }
             val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
             matches.forEach { customer ->
-                visiblePhoneSuggestionNumbers.add(cleanSyrianPhone(customer.phone))
-                phoneSuggestionAdapter.add(rawQuery + "  •  " + customer.name + "  •  " + customer.phone)
+                // Keep the normalized recipient number first so Android's built-in
+                // autocomplete filter and the selected adapter row refer to the same customer.
+                phoneSuggestionAdapter.add(cleanSyrianPhone(customer.phone) + "  •  " + customer.name)
             }
             phoneSuggestionAdapter.notifyDataSetChanged()
             if (matches.isNotEmpty() && phoneInput.hasFocus()) {
@@ -1189,8 +1188,11 @@ class MainActivity : Activity() {
         }
 
         phoneInput.setOnItemClickListener { _, _, position, _ ->
-            val selectedPhone = visiblePhoneSuggestionNumbers.getOrNull(position)
-            if (!selectedPhone.isNullOrBlank()) {
+            // Read from the adapter's currently filtered row, not a parallel list
+            // that can become misaligned when ArrayAdapter applies its own filtering.
+            val selectedSuggestion = phoneSuggestionAdapter.getItem(position).orEmpty()
+            val selectedPhone = customerSuggestionPhone(selectedSuggestion)
+            if (isValidSyrianMobile(selectedPhone)) {
                 applyingPhoneSuggestion = true
                 phoneInput.setText(selectedPhone, false)
                 phoneInput.setSelection(phoneInput.text.length)
