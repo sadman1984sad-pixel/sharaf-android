@@ -4,23 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SyriatelTransferCodeTest {
-    @Test fun transferUsesConfirmedTemplateWithRecipientRepeatedTwice() {
-        val credentials = OperatorCredentials(serviceC = "4321")
-        val code = buildSyriatelTransferCode(credentials, "0991234567", Denomination(100.0, 105.0))
-        assertEquals("*150*1*4321*1*100*0991234567*0991234567*1#", code)
-    }
-
-    @Test fun giftPackageCodeIsSeparateFromTransferCode() {
+    @Test fun giftPackageCodeRemainsSeparate() {
         assertEquals("*1233#", SYRIATEL_GIFT_BALANCE_CODE)
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun transferRequiresSecretC() {
-        buildSyriatelTransferCode(OperatorCredentials(), "0991234567", Denomination(100.0, 105.0))
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun transferRejectsInvalidPhone() {
-        buildSyriatelTransferCode(OperatorCredentials(serviceC = "4321"), "123", Denomination(100.0, 105.0))
+    @Test fun configuredSyriatelPlaceholdersAreSubstitutedIndividually() {
+        val code = buildUssdCode(
+            "*150*1*{C}*1*{E}*{D}*{D}*1#",
+            "0991234567",
+            Denomination(100.0, 105.0),
+            pin = "",
+            serviceC = "4321",
+            serviceD = "DISTRIBUTOR_SLOT",
+            serviceE = "100"
+        )
+        assertEquals("*150*1*4321*1*100*DISTRIBUTOR_SLOT*DISTRIBUTOR_SLOT*1#", code)
     }
 }
