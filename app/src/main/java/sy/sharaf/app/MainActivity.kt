@@ -441,23 +441,6 @@ class MainActivity : Activity() {
             bottomMargin = dp(16)
         })
 
-        val extrasToggle = button("الإضافات  ＋") { }
-        extrasToggle.textSize = 14f
-        val extrasPanel = cardColumn().apply { visibility = View.GONE }
-        extrasToggle.setOnClickListener {
-            val opening = extrasPanel.visibility != View.VISIBLE
-            extrasPanel.visibility = if (opening) View.VISIBLE else View.GONE
-            extrasToggle.text = if (opening) "الإضافات  −" else "الإضافات  ＋"
-        }
-        extrasPanel.addView(text("أدوات مساعدة وإدارة التطبيق", 15f, C_TEXT, true))
-        extrasPanel.addView(button("دليل الزبائن") { showPage("customers") }, matchWrap())
-        extrasPanel.addView(button("سجل التحويلات") { showPage("history") }, matchWrap())
-        extrasPanel.addView(button("أرصدة الشرائح") { showPage("balances") }, matchWrap())
-        extrasPanel.addView(button("إعدادات الشركات والشرائح والأسعار") { showPage("settings") }, matchWrap())
-        extrasPanel.addView(text("التطبيق مخصص لتحويل الرصيد فقط؛ لا توجد خدمات كاش أو فواتير أو DSL.", 11f, C_MUTED, false))
-        pageBody.addView(extrasToggle, matchWrap())
-        pageBody.addView(extrasPanel, matchWrap())
-
         fun refreshPreview() {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val detected = detectOperator(phone, operators)
