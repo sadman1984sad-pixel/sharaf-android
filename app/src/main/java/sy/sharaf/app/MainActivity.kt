@@ -3094,7 +3094,8 @@ class MainActivity : Activity() {
 
     private fun text(value: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
         setText(value)
-        textSize = when { size < 12f -> 13f; size < 16f -> size + 2f; else -> size + 1f }
+        // Slightly larger default typography improves readability on compact/older phones.
+        textSize = when { size < 12f -> 14f; size < 16f -> size + 3f; else -> size + 3f }
         setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.RIGHT
@@ -3105,8 +3106,9 @@ class MainActivity : Activity() {
     private fun button(value: String, action: () -> Unit): Button = Button(this).apply {
         setText(value)
         isAllCaps = false
-        textSize = 19f
-        setTextColor(Color.WHITE)
+        textSize = 21f
+        // High-contrast labels in both themes: dark text in light mode, light text in dark mode.
+        setTextColor(C_TEXT)
         background = rounded(C_RAISED, 12)
         setOnClickListener { action() }
         setSoundEffectsEnabled(!settings.silentMode)
