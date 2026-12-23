@@ -2322,20 +2322,26 @@ class MainActivity : Activity() {
             password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             serviceB = null; serviceC = null; serviceD = null; serviceE = null
         } else if (isSyriatel) {
-            // Syriatel's only primary credential is the distributor code, labelled as the secret code.
-            // Keep the legacy SIM PIN stored without displaying or requiring it.
+            // Syriatel requires two separate primary credentials: B (distributor)
+            // and C (secret code). Keep the obsolete SIM PIN internally without showing it.
             pin = edit("الرقم السري للشريحة", true, InputType.TYPE_CLASS_TEXT).apply {
                 setText(currentCredentials.pin)
             }
-            distributor = addField(pageBody, "الرمز السري", currentCredentials.distributorCode, true)
+            distributor = addField(
+                pageBody, "رمز الموزع (B)",
+                currentCredentials.serviceB.ifBlank { currentCredentials.distributorCode }, true
+            )
+            serviceB = distributor
+            serviceC = addField(
+                pageBody, "الرمز السري (C)",
+                currentCredentials.serviceC.ifBlank { currentCredentials.pin }, true
+            )
             password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             bin = addField(advanced, "BIN إضافي (اختياري)", currentCredentials.binCode, true)
             advanced.addView(text(
-                "أكواد خدمات سيريتل الإضافية. تبقى محفوظة كما هي ولا تتطلب إدخال الرقم السري للشريحة.",
+                "يُضاف B وC تلقائياً إلى أكواد سيريتل التي تحتاجهما. كود التحويل يستخدم C، والاستعلام وتغيير الرمز يستخدمان B ثم C.",
                 11f, C_MUTED, false
             ))
-            serviceB = addField(advanced, "B — رمز الموزع لخط عبيلي", currentCredentials.serviceB, true)
-            serviceC = addField(advanced, "C — الرمز السري الحالي لخط التحويل", currentCredentials.serviceC, true)
             serviceD = addField(advanced, "قيمة D", currentCredentials.serviceD, true)
             serviceE = addField(advanced, "قيمة E", currentCredentials.serviceE, true)
         } else {
