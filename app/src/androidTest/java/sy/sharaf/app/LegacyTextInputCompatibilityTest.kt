@@ -1,28 +1,39 @@
 package sy.sharaf.app
 
+import android.app.Instrumentation
 import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
-import android.test.ActivityInstrumentationTestCase2
+import android.text.InputType
+import android.text.Selection
+import android.text.Spannable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.widget.AutoCompleteTextView
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
-import android.text.InputType
-import android.text.Selection
-import android.text.Spannable
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.ActivityTestRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
 
-@Suppress("DEPRECATION")
-class LegacyTextInputCompatibilityTest :
-    ActivityInstrumentationTestCase2<MainActivity>(MainActivity::class.java) {
+@RunWith(AndroidJUnit4::class)
+class LegacyTextInputCompatibilityTest {
+    @get:Rule
+    val activityRule = ActivityTestRule(MainActivity::class.java, false, false)
 
+    @Test
     fun testLongPressAndClipboardCompatibilityOnApi19() {
-        val hostActivity = activity
+        val hostActivity = activityRule.launchActivity(Intent())
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
         SystemClock.sleep(3_400L)
 
         lateinit var normalField: SafeEditText
@@ -70,11 +81,10 @@ class LegacyTextInputCompatibilityTest :
         }
         instrumentation.waitForIdleSync()
 
-        // Exercise a real touch-and-hold gesture on the Samsung-style EditText path.
-        sendLongPress(normalField)
+        // Exercise a real touch-and-hold gesture on the legacy EditText path.
+        sendLongPress(instrumentation, normalField)
         assertFalse("The Activity must remain alive after a long press.", hostActivity.isFinishing)
 
-        var clipboardChecksPassed = false
         instrumentation.runOnMainSync {
             val manager = hostActivity.getSystemService(Context.CLIPBOARD_SERVICE)
                 as android.content.ClipboardManager
@@ -96,19 +106,19 @@ class LegacyTextInputCompatibilityTest :
             assertEquals("0991234567", manager.primaryClip!!.getItemAt(0).text.toString())
 
             passwordField.setSelection(0, passwordField.text.length)
-            assertFalse("Password text must never be copied to the clipboard.",
-                passwordField.onTextContextMenuItem(android.R.id.copy))
+            assertFalse(
+                "Password text must never be copied to the clipboard.",
+                passwordField.onTextContextMenuItem(android.R.id.copy)
+            )
 
             Selection.setSelection(preview.text as Spannable, 0, preview.text.length)
             assertTrue(preview.onTextContextMenuItem(android.R.id.copy))
             assertEquals("*150*2#", manager.primaryClip!!.getItemAt(0).text.toString())
-            clipboardChecksPassed = true
         }
-        assertTrue(clipboardChecksPassed)
         assertFalse("The Activity must remain alive after clipboard actions.", hostActivity.isFinishing)
     }
 
-    private fun sendLongPress(view: View) {
+    private fun sendLongPress(instrumentation: Instrumentation, view: View) {
         val location = IntArray(2)
         instrumentation.runOnMainSync {
             assertTrue("Test view must be visible.", view.isShown)
