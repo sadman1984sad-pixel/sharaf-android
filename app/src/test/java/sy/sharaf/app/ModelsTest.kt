@@ -177,6 +177,31 @@ class ModelsTest {
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
+    @Test fun balanceThresholdAlertOnlyEmitsWhenEnteringLowStateOrThresholdChanges() {
+        assertEquals(true, shouldEmitBalanceThresholdAlert(5.0, 10.0, false, null))
+        assertEquals(false, shouldEmitBalanceThresholdAlert(5.0, 10.0, true, 10.0))
+        assertEquals(true, shouldEmitBalanceThresholdAlert(5.0, 8.0, true, 10.0))
+        assertEquals(false, shouldEmitBalanceThresholdAlert(12.0, 10.0, false, null))
+        assertEquals(false, shouldEmitBalanceThresholdAlert(Double.NaN, 10.0, false, null))
+    }
+
+    @Test fun balanceCheckHistorySerializesManualAndAutomaticReadings() {
+        val records = listOf(
+            BalanceCheckRecord(2L, "mtn", 125.5, 2000L, "automatic", "Balance 125.5"),
+            BalanceCheckRecord(1L, "syriatel", 40.0, 1000L, "manual", "رصيد 40")
+        )
+        val restored = deserializeBalanceChecks(serializeBalanceChecks(records))
+        assertEquals(records, restored)
+    }
+
+    @Test fun balanceCheckHistoryRejectsUnsupportedMethodsAndCompanies() {
+        val json = """[
+            {"id":1,"operatorKey":"unknown","amount":2,"checkedAt":1000,"method":"manual"},
+            {"id":2,"operatorKey":"mtn","amount":2,"checkedAt":1000,"method":"something"}
+        ]"""
+        assertEquals(emptyList<BalanceCheckRecord>(), deserializeBalanceChecks(json))
+    }
+
     @Test fun findsCustomersByAnyThreeConsecutivePhoneDigits() {
         val customers = listOf(
             Customer("أحمد", "0931234567"),
