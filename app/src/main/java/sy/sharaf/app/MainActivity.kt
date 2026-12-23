@@ -617,7 +617,7 @@ class MainActivity : Activity() {
                 .getOrElse {
                     bundlePlansPanel.visibility = View.GONE
                     return
-                }.take(3)
+                }.take(if (target >= 5000.0) 3 else 2)
             if (plans.isEmpty()) {
                 bundlePlansPanel.addView(text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false), matchWrap())
                 bundlePlansPanel.visibility = View.VISIBLE
