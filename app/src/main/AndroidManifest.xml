@@ -8,8 +8,8 @@
     <application
         android:allowBackup="false"
         android:label="شرف"
-        android:icon="@drawable/ic_sharaf_brand"
-        android:roundIcon="@drawable/ic_sharaf_brand"
+        android:icon="@drawable/sharaf_logo"
+        android:roundIcon="@drawable/sharaf_logo"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.Sharaf">

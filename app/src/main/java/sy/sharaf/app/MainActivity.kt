@@ -150,7 +150,7 @@ class MainActivity : Activity() {
         }
         // The launcher and splash deliberately use the exact same artwork.
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_sharaf_brand)
+            setImageResource(R.drawable.sharaf_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "شرف لتحويل الاتصالات"
         }
