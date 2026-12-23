@@ -636,9 +636,40 @@ class MainActivity : Activity() {
         addCustomerForPhone.visibility = View.GONE
         pageBody.addView(addCustomerForPhone, matchWrap())
 
-        pageBody.addView(label("الشركة"))
         val opEntries = operators.values.toList()
-        val opSpinner = spinner(opEntries.map { it.name })
+        val opSpinner = spinner(opEntries.map { it.name }).apply {
+            visibility = View.GONE
+        }
+        // Compact carrier marks replace the large company selector; phone-prefix detection
+        // selects the matching mark automatically, while tapping either mark allows override.
+        val carrierMarks = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        fun carrierMark(title: String, symbol: String, color: Int, index: Int): TextView {
+            return TextView(this).apply {
+                text = "$symbol  $title"
+                textSize = 13f
+                setTextColor(C_TEXT)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = rounded(C_PANEL, 18)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (index in opEntries.indices) opSpinner.setSelection(index)
+                }
+                tag = Pair(index, color)
+            }
+        }
+        val syriatelIndex = opEntries.indexOfFirst { it.type.key == OperatorType.SYRIATEL.key }
+        val mtnIndex = opEntries.indexOfFirst { it.type.key == OperatorType.MTN.key }
+        val syriatelMark = carrierMark("سيريتل", "S", 0xFFD52B35.toInt(), syriatelIndex)
+        val mtnMark = carrierMark("MTN", "M", 0xFFFFC400.toInt(), mtnIndex)
+        carrierMarks.addView(syriatelMark, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        carrierMarks.addView(mtnMark, LinearLayout.LayoutParams(-2, -2))
+        pageBody.addView(carrierMarks, matchWrap())
         pageBody.addView(opSpinner, matchWrap())
 
         val categoryAdapter = ArrayAdapter<String>(
@@ -941,6 +972,15 @@ class MainActivity : Activity() {
             if (detected != null) {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
+            }
+            val selectedIndex = opEntries.indexOfFirst { it.type == selected?.type }
+            listOf(syriatelMark, mtnMark).forEach { mark ->
+                val info = mark.tag as? Pair<*, *>
+                val active = info?.first == selectedIndex
+                val accent = info?.second as? Int ?: C_PANEL
+                mark.background = rounded(if (active) accent else C_PANEL, 18)
+                mark.setTextColor(if (active && accent == 0xFFFFC400.toInt()) 0xFF202020.toInt() else C_TEXT)
+                mark.alpha = if (active) 1f else 0.62f
             }
             val typedCategory = bundleTargetInput.text.toString()
             val denom = findMatchingDenomination(selected, typedCategory)
