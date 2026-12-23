@@ -2424,7 +2424,7 @@ class MainActivity : Activity() {
                 minHeight = dp(48)
             }
             val compactSimChoices = isCompactWidth()
-            val simChoiceParams = if (compactSimChoices) {
+            fun simChoiceLayoutParams() = if (compactSimChoices) {
                 RadioGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -2432,8 +2432,8 @@ class MainActivity : Activity() {
             } else {
                 RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            simGroup.addView(sim1, simChoiceParams)
-            simGroup.addView(sim2, simChoiceParams)
+            simGroup.addView(sim1, simChoiceLayoutParams())
+            simGroup.addView(sim2, simChoiceLayoutParams())
             val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
             val currentSlot = when {
                 currentId == "slot:1" -> 1
