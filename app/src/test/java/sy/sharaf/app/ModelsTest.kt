@@ -141,9 +141,15 @@ class ModelsTest {
 
     @Test fun syriatelDealerShortcutsMatchProvidedTemplates() {
         val credentials = OperatorCredentials(serviceB = "BVAL", serviceC = "CVAL", serviceD = "DVAL", serviceE = "EVAL")
-        assertEquals("*150*1*CVAL*1*EVAL*DVAL*DVAL#", buildSyriatelServiceCode("credit", credentials))
+        assertEquals("*150*1*CVAL*1*EVAL*DVAL*DVAL*1#", buildSyriatelServiceCode("credit", credentials))
         assertEquals("*150*2*BVAL*CVAL*1#", buildSyriatelServiceCode("balance", credentials))
         assertEquals("*150*4*BVAL*CVAL*1234*1234#", buildSyriatelServiceCode("change_pin", credentials, "1234"))
+    }
+
+    @Test fun mtnTransferTemplateExpandsToProvidedOrder() {
+        val code = buildUssdCode("*150*{PIN}*{PHONE}*{AMOUNT}#", "0931234567",
+            Denomination(40.0, 40.0), "2468")
+        assertEquals("*150*2468*0931234567*40#", code)
     }
 
     @Test fun syriatelShortcutsRequireConfiguredPlaceholders() {
