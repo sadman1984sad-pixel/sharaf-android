@@ -75,6 +75,9 @@ data class AppSettings(
     val mtnSimId: String = "",
     val balanceRefreshMinutes: Int = 60,
     val balanceAutoRefreshEnabled: Boolean = false,
+    // Optional per-carrier alert thresholds; null disables notifications for that carrier.
+    val mtnMinimumBalance: Double? = null,
+    val syriatelMinimumBalance: Double? = null,
     val darkMode: Boolean = true,
     val silentMode: Boolean = false,
     val autoFillDenomination: Boolean = true
@@ -111,6 +114,58 @@ data class BalanceSnapshot(
     val updatedAt: Long = 0L,
     val error: String = ""
 )
+
+data class BalanceAlert(
+    val id: Long,
+    val operatorKey: String,
+    val amount: Double,
+    val minimumBalance: Double,
+    val timestamp: Long
+)
+
+/** Notify only on entering the below-threshold state or when the seller changes the threshold. */
+fun shouldEmitBalanceThresholdAlert(
+    amount: Double,
+    minimumBalance: Double,
+    alertAlreadyActive: Boolean,
+    previousMinimumBalance: Double?
+): Boolean {
+    if (!amount.isFinite() || !minimumBalance.isFinite() || minimumBalance < 0.0) return false
+    val thresholdChanged = previousMinimumBalance == null ||
+        kotlin.math.abs(previousMinimumBalance - minimumBalance) > 0.000001
+    return amount <= minimumBalance && (!alertAlreadyActive || thresholdChanged)
+}
+
+fun serializeBalanceAlerts(alerts: List<BalanceAlert>): String {
+    val array = JSONArray()
+    alerts.take(100).forEach { alert ->
+        array.put(JSONObject().apply {
+            put("id", alert.id)
+            put("operatorKey", alert.operatorKey)
+            put("amount", alert.amount)
+            put("minimumBalance", alert.minimumBalance)
+            put("timestamp", alert.timestamp)
+        })
+    }
+    return array.toString()
+}
+
+fun deserializeBalanceAlerts(json: String): List<BalanceAlert> = runCatching {
+    val array = JSONArray(json)
+    List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        BalanceAlert(
+            id = item.optLong("id"),
+            operatorKey = item.optString("operatorKey"),
+            amount = item.optDouble("amount", Double.NaN),
+            minimumBalance = item.optDouble("minimumBalance", Double.NaN),
+            timestamp = item.optLong("timestamp")
+        )
+    }.filter {
+        it.operatorKey in setOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key) &&
+            it.amount.isFinite() && it.minimumBalance.isFinite() && it.timestamp > 0L
+    }.sortedByDescending { it.timestamp }.take(100)
+}.getOrDefault(emptyList())
 
 fun normalizeDigits(value: String): String = value.map { ch ->
     when (ch) {
