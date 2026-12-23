@@ -273,7 +273,7 @@ fun buildSyriatelServiceCode(action: String, credentials: OperatorCredentials, n
         return value
     }
     return when (action) {
-        "credit" -> "*150*1*${required(credentials.serviceC, "C")}*1*${required(credentials.serviceE, "E")}*${required(credentials.serviceD, "D")}*${required(credentials.serviceD, "D")}#"
+        "credit" -> "*150*1*${required(credentials.serviceC, "C")}*1*${required(credentials.serviceE, "E")}*${required(credentials.serviceD, "D")}*${required(credentials.serviceD, "D")}*1#"
         "balance" -> "*150*2*${required(credentials.serviceB, "B")}*${required(credentials.serviceC, "C")}*1#"
         "change_pin" -> {
             val pin = newPin.trim()
