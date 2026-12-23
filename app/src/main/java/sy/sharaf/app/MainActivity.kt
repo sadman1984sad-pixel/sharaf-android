@@ -584,63 +584,76 @@ class MainActivity : Activity() {
         }
         pageBody.addView(bundlePlansPanel, matchWrap())
 
+        // Debounce keystrokes and calculate bundle plans away from the UI thread.
+        val bundlePlanHandler = Handler(Looper.getMainLooper())
+        var pendingBundlePlan: Runnable? = null
+        var bundlePlanRequest = 0
+
         fun refreshBundlePlans() {
-            bundlePlansPanel.removeAllViews()
+            pendingBundlePlan?.let { bundlePlanHandler.removeCallbacks(it) }
+            val request = ++bundlePlanRequest
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
             val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
-            if (op == null || target == null || !target.isFinite() || target <= 0.0) {
+            if (op == null || target == null || !target.isFinite() || target <= 0.0 || target > 10000.0) {
                 bundlePlansPanel.visibility = View.GONE
                 return
             }
-            val plans = runCatching { planTransferBundleOptions(op.denominations, target) }
-                .getOrElse {
-                    bundlePlansPanel.visibility = View.GONE
-                    return
-                }.take(3)
-            if (plans.isEmpty()) {
-                bundlePlansPanel.addView(text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false), matchWrap())
-                bundlePlansPanel.visibility = View.VISIBLE
-                return
-            }
-            bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
-            plans.forEachIndexed { planIndex, plan ->
-                val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = rounded(C_PANEL, 12)
-                }
-                val match = if (plan.exactMatch) "مطابق تماماً" else "زيادة ${formatPlainNumber(plan.difference)} وحدة"
-                card.addView(text("الخطة ${planIndex + 1}  •  ${plan.denominations.size} تحويلات", 17f, C_TEXT, true), matchWrap())
-                card.addView(text(
-                    "المطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة  •  المجموع: ${formatPlainNumber(plan.plannedUnits)} وحدة\n$match",
-                    14f, C_BLUE, true
-                ), matchWrap())
-                plan.denominations.forEachIndexed { index, denomination ->
-                    val item = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
-                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 16f, C_TEXT, true),
-                        LinearLayout.LayoutParams(0, dp(50), 1f))
-                    item.addView(button("تحويل") {
-                        launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
-                            refreshBundlePlans()
+            val task = Runnable {
+                Thread {
+                    val plans = runCatching { planTransferBundleOptions(op.denominations, target) }
+                        .getOrElse { emptyList() }.take(3)
+                    runOnUiThread {
+                        if (request != bundlePlanRequest || isFinishing || isDestroyed) return@runOnUiThread
+                        bundlePlansPanel.removeAllViews()
+                        if (plans.isEmpty()) {
+                            bundlePlansPanel.addView(text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false), matchWrap())
+                            bundlePlansPanel.visibility = View.VISIBLE
+                            return@runOnUiThread
                         }
-                    }, LinearLayout.LayoutParams(dp(104), dp(50)))
-                    card.addView(item, matchWrap())
-                }
-                card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
-                    if (!isValidSyrianMobile(phone)) toast("أدخل رقم هاتف سوري صحيحاً أولاً")
-                    else launchBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, 0)
-                }, matchWrap())
-                card.addView(button("تعديل تفاصيل الخطة ${planIndex + 1}") {
-                    showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim(), bundleTag)
-                }, matchWrap())
-                bundlePlansPanel.addView(card, matchWrap())
+                        bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
+                        plans.forEachIndexed { planIndex, plan ->
+                            val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
+                            val card = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(dp(12), dp(10), dp(12), dp(10))
+                                background = rounded(C_PANEL, 12)
+                            }
+                            val match = if (plan.exactMatch) "مطابق تماماً" else "زيادة ${formatPlainNumber(plan.difference)} وحدة"
+                            card.addView(text("الخطة ${planIndex + 1}  •  ${plan.denominations.size} تحويلات", 17f, C_TEXT, true), matchWrap())
+                            card.addView(text(
+                                "المطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة  •  المجموع: ${formatPlainNumber(plan.plannedUnits)} وحدة\\n$match",
+                                14f, C_BLUE, true
+                            ), matchWrap())
+                            plan.denominations.forEachIndexed { index, denomination ->
+                                val item = LinearLayout(this).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                }
+                                item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 16f, C_TEXT, true),
+                                    LinearLayout.LayoutParams(0, dp(50), 1f))
+                                item.addView(button("تحويل") {
+                                    launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
+                                        refreshBundlePlans()
+                                    }
+                                }, LinearLayout.LayoutParams(dp(104), dp(50)))
+                                card.addView(item, matchWrap())
+                            }
+                            card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
+                                if (!isValidSyrianMobile(phone)) toast("أدخل رقم هاتف سوري صحيحاً أولاً")
+                                else launchBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, 0)
+                            }, matchWrap())
+                            card.addView(button("تعديل تفاصيل الخطة ${planIndex + 1}") {
+                                showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim(), bundleTag)
+                            }, matchWrap())
+                            bundlePlansPanel.addView(card, matchWrap())
+                        }
+                        bundlePlansPanel.visibility = View.VISIBLE
+                    }
+                }.start()
             }
-            bundlePlansPanel.visibility = View.VISIBLE
+            pendingBundlePlan = task
+            bundlePlanHandler.postDelayed(task, 350L)
         }
 
         val autoFillSwitch = CheckBox(this).apply {
