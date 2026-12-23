@@ -33,6 +33,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.PopupWindow
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -357,6 +359,29 @@ class MainActivity : Activity() {
         priceCard.addView(breakdown)
         pageBody.addView(priceCard)
 
+        pageBody.addView(label("كود التحويل الكامل — للعرض أمام البائع"))
+        val codePreview = TextView(this).apply {
+            text = "أدخل رقم الهاتف واختر الشركة وفئة الرصيد لعرض الكود كاملاً"
+            textSize = 18f
+            setTextColor(C_TEXT)
+            setBackground(rounded(C_PANEL, 12))
+            setPadding(dp(14), dp(16), dp(14), dp(16))
+            gravity = Gravity.CENTER
+            textDirection = View.TEXT_DIRECTION_LTR
+            setTextIsSelectable(true)
+        }
+        pageBody.addView(codePreview, matchWrap())
+        pageBody.addView(button("نسخ كود التحويل") {
+            val value = (codePreview.tag as? String).orEmpty()
+            if (value.startsWith("*") && value.endsWith("#") &&
+                !Regex("\\{[^}]+\\}").containsMatchIn(value) &&
+                value.length <= 120 && value.none { it.isWhitespace() }) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("كود تحويل شرف", value))
+                toast("تم نسخ كود التحويل")
+            } else toast("أكمل رقم الهاتف والشركة والفئة والبيانات السرية أولاً")
+        }, matchWrap())
+
         pageBody.addView(label("ملاحظات"))
         val notesInput = edit("ملاحظة اختيارية للتحويل", false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
@@ -442,6 +467,20 @@ class MainActivity : Activity() {
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
             val denom = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
+            val generatedCode = if (phone.isNotBlank() && selected != null && denom != null)
+                buildCode(selected, phone, denom) else ""
+            codePreview.tag = generatedCode.takeIf {
+                it.startsWith("*") && it.endsWith("#") &&
+                    !Regex("\\{[^}]+\\}").containsMatchIn(it) &&
+                    it.length <= 120 && it.none { ch -> ch.isWhitespace() }
+            }
+            codePreview.text = when {
+                phone.isBlank() -> "أدخل رقم الهاتف لعرض كود التحويل"
+                selected == null -> "اختر شركة الاتصالات"
+                denom == null -> "اختر فئة الرصيد"
+                generatedCode.isBlank() -> "أكمل بيانات الشركة السرية في الإعدادات لعرض الكود"
+                else -> generatedCode
+            }
             if (selected == null) {
                 priceText.text = "اختر الشركة وفئة الرصيد"
                 breakdown.text = "يُحسب السعر تلقائياً وفق إعداداتك"
