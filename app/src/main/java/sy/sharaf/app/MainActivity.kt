@@ -1260,8 +1260,8 @@ class MainActivity : Activity() {
                 "أكواد خدمات سيريتل الإضافية. تبقى منفصلة عن حقلي الشريحة الأساسيين حتى لا تتغير الأكواد السابقة.",
                 11f, C_MUTED, false
             ))
-            serviceB = addField(advanced, "قيمة B", currentCredentials.serviceB, true)
-            serviceC = addField(advanced, "قيمة C", currentCredentials.serviceC, true)
+            serviceB = addField(advanced, "B — رمز الموزع لخط عبيلي", currentCredentials.serviceB, true)
+            serviceC = addField(advanced, "C — الرمز السري الحالي لخط التحويل", currentCredentials.serviceC, true)
             serviceD = addField(advanced, "قيمة D", currentCredentials.serviceD, true)
             serviceE = addField(advanced, "قيمة E", currentCredentials.serviceE, true)
         } else {
@@ -1387,6 +1387,16 @@ class MainActivity : Activity() {
                     if (isMtn) selectedId else settings.mtnSimId
                 )
             }, matchWrap())
+            if (isSyriatel) {
+                pageBody.addView(separator())
+                pageBody.addView(text(
+                    "تغيير دوري موصى به كل نحو 3 أشهر. احفظ قيم B وC أعلاه قبل فتح هذه الخدمة.",
+                    11f, C_MUTED, false
+                ))
+                pageBody.addView(button("تغيير الرمز السري لخط سيريتل") {
+                    promptSyriatelPinChange()
+                }, matchWrap())
+            }
         } else {
             pageBody.addView(button("حفظ إعدادات $displayName") {
                 saveCurrentSettings(settings.syriatelSimId, settings.mtnSimId)
