@@ -930,6 +930,7 @@ class MainActivity : Activity() {
                 }
                 refreshCustomerMatch(phone)
                 refreshPreview()
+                scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
