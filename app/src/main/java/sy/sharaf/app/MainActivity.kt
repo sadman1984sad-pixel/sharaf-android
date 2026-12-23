@@ -2423,8 +2423,17 @@ class MainActivity : Activity() {
                 textSize = 20f
                 minHeight = dp(48)
             }
-            simGroup.addView(sim1, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            simGroup.addView(sim2, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val compactSimChoices = isCompactWidth()
+            val simChoiceParams = if (compactSimChoices) {
+                RadioGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            } else {
+                RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            simGroup.addView(sim1, simChoiceParams)
+            simGroup.addView(sim2, simChoiceParams)
             val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
             val currentSlot = when {
                 currentId == "slot:1" -> 1
