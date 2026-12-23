@@ -1166,7 +1166,6 @@ class MainActivity : Activity() {
                             if (!suggestions.containsKey(number)) suggestions[number] = name
                         }
                         publishSuggestions()
-                        refreshCustomerMatch(phoneInput.text.toString())
                     }
                 }
             } else if (!contactPermissionRequested) {
