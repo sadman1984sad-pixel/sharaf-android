@@ -444,7 +444,7 @@ class MainActivity : Activity() {
         pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
         pageBody.addView(bundleTargetInput, matchWrap())
         pageBody.addView(text(
-            "أدخل كامل الكمية المطلوبة؛ سيقترح شرف تركيبة مطابقة أو أقرب مجموع أعلى من فئة إلى ثلاث فئات.",
+            "أدخل كامل الكمية المطلوبة؛ سيعرض شرف بدائل من تحويلة إلى ست تحويلات، مع اختيار المجموع المطابق أو الأقرب الأعلى.",
             11f, C_MUTED, false
         ), matchWrap())
 
@@ -529,8 +529,11 @@ class MainActivity : Activity() {
             } else if (target == null || !target.isFinite() || target <= 0.0) {
                 toast("أدخل الكمية الإجمالية المطلوبة")
             } else {
-                runCatching { planTransferBundle(op.denominations, target) }
-                    .onSuccess { plan -> showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim()) }
+                runCatching { planTransferBundleOptions(op.denominations, target) }
+                    .onSuccess { plans ->
+                        if (plans.isEmpty()) toast("لا يمكن تكوين المبلغ المطلوب بست تحويلات أو أقل")
+                        else showBundleOptionsDialog(phone, op, plans, notesInput.text.toString().trim())
+                    }
                     .onFailure { toast(it.message ?: "تعذر إعداد خطة التحويل") }
             }
         }, matchWrap())
@@ -722,13 +725,8 @@ class MainActivity : Activity() {
     private fun buildCode(op: OperatorData?, phone: String, denom: Denomination?): String {
         if (op == null) return ""
         val credentials = settings.credentialsFor(op.type.key)
-        if (op.type.key == OperatorType.SYRIATEL.key) {
-            val selectedDenomination = denom ?: return ""
-            return runCatching {
-                buildSyriatelTransferCode(credentials, phone, selectedDenomination)
-            }.getOrDefault("")
-        }
         val template = when (op.type.key) {
+            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { op.ussdTemplate }
             OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> op.ussdTemplate
         }
@@ -766,98 +764,290 @@ class MainActivity : Activity() {
         } else action()
     }
 
-    private fun showBundlePlanDialog(phone: String, op: OperatorData, plan: TransferBundlePlan, note: String) {
-        val lines = plan.denominations.mapIndexed { index, denomination ->
-            "${index + 1}. ${denomination.formatUnits()} وحدة"
-        }
-        val prices = plan.denominations.map { calculatePrice(op, it)?.third }
-        val priceLabel = if (prices.all { it != null }) {
-            "${formatPlainNumber(prices.filterNotNull().sum())} ل.س"
-        } else "غير محسوب"
-        val heading = if (plan.exactMatch) "تطابق كامل مع الكمية المطلوبة" else
-            "لا يوجد تطابق؛ هذا أقرب بديل أعلى"
-        val details = buildString {
-            append(heading)
-            append("\nالمطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة")
-            append("\nالمجموع المقترح: ${formatPlainNumber(plan.plannedUnits)} وحدة")
-            if (!plan.exactMatch) append("\nالزيادة: ${formatPlainNumber(plan.difference)} وحدة")
-            append("\nعدد العمليات: ${plan.denominations.size}")
-            append("\n\n")
-            append(lines.joinToString("\n"))
-            append("\n\nإجمالي السعر التقديري: $priceLabel")
-            append("\n\nستُنفّذ كل عملية على حدة. لن ننتقل إلى التالية إلا بعد تأكيد نجاح الحالية.")
-        }
+    private fun showBundleOptionsDialog(
+        phone: String,
+        op: OperatorData,
+        plans: List<TransferBundlePlan>,
+        note: String
+    ) {
+        val labels = plans.map { plan ->
+            val count = plan.denominations.size
+            val match = if (plan.exactMatch) "مطابق" else "زيادة \${formatPlainNumber(plan.difference)}"
+            "$count تحويلات • \${formatPlainNumber(plan.plannedUnits)} وحدة • $match"
+        }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("خطة تقسيم الرصيد")
-            .setMessage(details)
-            .setNegativeButton("إلغاء", null)
-            .setPositiveButton("موافقة وبدء التحويلات") { _, _ ->
-                launchBundleStep(phone, op, plan.denominations, 0, note)
+            .setTitle("اختر طريقة تقسيم الرصيد")
+            .setItems(labels) { _, which ->
+                val bundleTag = "SHARAF_BUNDLE_\${System.currentTimeMillis()}_\${(1000..9999).random()}"
+                showBundlePlanDialog(phone, op, plans[which], note, bundleTag)
             }
+            .setNegativeButton("إلغاء", null)
             .show()
     }
+
+    private fun bundleStepRecord(bundleTag: String, index: Int, total: Int): TransferRecord? {
+        val marker = "BUNDLE_STEP_\${index + 1}_OF_$total"
+        return records.firstOrNull { it.note.contains(bundleTag) && it.note.contains(marker) }
+    }
+
+    private fun bundleStepNote(note: String, bundleTag: String, index: Int, total: Int): String =
+        listOf(note, bundleTag, "BUNDLE_STEP_\${index + 1}_OF_$total")
+            .filter { it.isNotBlank() }.joinToString(" • ")
+
+    private fun setBundleRecordStatus(recordId: Long, status: TransferStatus) {
+        records = records.map { if (it.id == recordId) it.copy(status = status) else it }
+        storage.saveRecords(records)
+    }
+
+    private fun showBundleReport(
+        phone: String,
+        op: OperatorData,
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String
+    ) {
+        val latest = plan.denominations.indices.mapNotNull { bundleStepRecord(bundleTag, it, plan.denominations.size) }
+        val succeeded = latest.filter { it.status == TransferStatus.SUCCEEDED }
+        val failed = latest.filter { it.status == TransferStatus.FAILED }
+        val pending = latest.filter { it.status == TransferStatus.PENDING }
+        val notStarted = plan.denominations.size - latest.size
+        val transferredUnits = succeeded.sumOf { it.units }
+        val transferredPrice = succeeded.sumOf { it.finalPriceSyp }
+        val report = buildString {
+            append("تقرير التحويلات")
+            append("\nالشركة: \${op.name} • الزبون: $phone")
+            append("\nالمطلوب: \${formatPlainNumber(plan.requestedUnits)} وحدة")
+            append("\nالمخطط: \${formatPlainNumber(plan.plannedUnits)} وحدة من \${plan.denominations.size} عمليات")
+            append("\n\nناجحة: \${succeeded.size}")
+            append("\nفاشلة: \${failed.size}")
+            append("\nبانتظار التأكيد: \${pending.size}")
+            append("\nلم تبدأ: $notStarted")
+            append("\n\nالرصيد المحوّل بنجاح: \${formatPlainNumber(transferredUnits)} وحدة")
+            append("\nقيمة التحويلات الناجحة: \${formatPlainNumber(transferredPrice)} ل.س")
+            append("\nالمتبقي من الخطة: \${plan.denominations.size - succeeded.size} عملية")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (succeeded.size == plan.denominations.size) "اكتملت جميع التحويلات" else "ملخص حالة التحويلات")
+            .setMessage(report)
+            .setPositiveButton("تفاصيل الخطة") { _, _ ->
+                showBundlePlanDialog(phone, op, plan, note, bundleTag)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showBundleStepResult(
+        recordId: Long,
+        denomination: Denomination,
+        index: Int,
+        total: Int,
+        onSucceeded: () -> Unit,
+        onStopped: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("نتيجة التحويلة \${index + 1} من $total")
+            .setMessage("تم فتح كود USSD لفئة \${denomination.formatUnits()} وحدة. اقرأ رد الشبكة ثم اختر النتيجة. فتح الكود وحده لا يعني نجاح التحويل.")
+            .setPositiveButton("نجحت — تابع") { _, _ ->
+                setBundleRecordStatus(recordId, TransferStatus.SUCCEEDED)
+                onSucceeded()
+            }
+            .setNegativeButton("فشلت — إيقاف") { _, _ ->
+                setBundleRecordStatus(recordId, TransferStatus.FAILED)
+                onStopped()
+            }
+            .setNeutralButton("لاحقاً") { _, _ -> onStopped() }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun showPendingBundleResult(
+        record: TransferRecord,
+        onSucceeded: () -> Unit,
+        onStopped: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("التحويلة بانتظار التأكيد")
+            .setMessage("هذه العملية مسجلة كقيد الانتظار. هل تأكدت من رد الشركة؟")
+            .setPositiveButton("تأكيد النجاح والمتابعة") { _, _ ->
+                setBundleRecordStatus(record.id, TransferStatus.SUCCEEDED)
+                onSucceeded()
+            }
+            .setNegativeButton("تأكيد الفشل") { _, _ ->
+                setBundleRecordStatus(record.id, TransferStatus.FAILED)
+                onStopped()
+            }
+            .setNeutralButton("إبقاء قيد الانتظار") { _, _ -> onStopped() }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun showBundlePlanDialog(
+        phone: String,
+        op: OperatorData,
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String
+    ) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val prices = plan.denominations.map { calculatePrice(op, it)?.third }
+        val totalPrice = if (prices.all { it != null }) prices.filterNotNull().sum() else null
+        val summary = text(
+            buildString {
+                append(if (plan.exactMatch) "تطابق كامل مع المطلوب" else "أقرب مجموع أعلى من المطلوب")
+                append("\nالمطلوب: \${formatPlainNumber(plan.requestedUnits)} وحدة")
+                append("\nالمجموع المقترح: \${formatPlainNumber(plan.plannedUnits)} وحدة")
+                if (!plan.exactMatch) append("\nالفرق: +\${formatPlainNumber(plan.difference)} وحدة")
+                append("\nعدد التحويلات: \${plan.denominations.size}")
+                append("\nإجمالي السعر التقديري: \${totalPrice?.let { formatPlainNumber(it) + " ل.س" } ?: "غير محسوب"}")
+            }, 13f, C_TEXT, true
+        )
+        panel.addView(summary, matchWrap())
+
+        val latest = plan.denominations.indices.map { bundleStepRecord(bundleTag, it, plan.denominations.size) }
+        val successful = latest.count { it?.status == TransferStatus.SUCCEEDED }
+        val failed = latest.count { it?.status == TransferStatus.FAILED }
+        val pending = latest.count { it?.status == TransferStatus.PENDING }
+        val notStarted = latest.count { it == null }
+        panel.addView(text(
+            "المنجز: $successful • الفاشل: $failed • بانتظار التأكيد: $pending • لم يبدأ: $notStarted",
+            12f, C_BLUE, true
+        ), matchWrap())
+
+        val detailDialog = AlertDialog.Builder(this)
+            .setTitle("خطة تقسيم الرصيد")
+            .setView(panel)
+            .setNegativeButton("إغلاق", null)
+            .setPositiveButton("تحويل الكل") { _, _ ->
+                val firstUnfinished = plan.denominations.indices.firstOrNull {
+                    bundleStepRecord(bundleTag, it, plan.denominations.size)?.status != TransferStatus.SUCCEEDED
+                } ?: plan.denominations.size
+                launchBundleStep(phone, op, plan, note, bundleTag, firstUnfinished)
+            }
+            .create()
+
+        plan.denominations.forEachIndexed { index, denomination ->
+            val existing = latest[index]
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = rounded(C_PANEL, 10)
+            }
+            row.addView(text("التحويلة \${index + 1}: \${denomination.formatUnits()} وحدة", 14f, C_TEXT, true), matchWrap())
+            row.addView(text("الحالة: \${existing?.status?.title ?: "لم تبدأ"}", 12f, C_MUTED, false), matchWrap())
+            when (existing?.status) {
+                TransferStatus.SUCCEEDED -> Unit
+                TransferStatus.PENDING -> row.addView(button("تأكيد نتيجة هذه التحويلة") {
+                    detailDialog.dismiss()
+                    showPendingBundleResult(
+                        existing,
+                        onSucceeded = { showBundlePlanDialog(phone, op, plan, note, bundleTag) },
+                        onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+                    )
+                }, matchWrap())
+                else -> row.addView(button(if (existing == null) "تحويل هذه التحويلة" else "إعادة محاولة هذه التحويلة") {
+                    detailDialog.dismiss()
+                    launchSingleBundleStep(phone, op, plan, note, bundleTag, index) {
+                        showBundlePlanDialog(phone, op, plan, note, bundleTag)
+                    }
+                }, matchWrap())
+            }
+            panel.addView(row, matchWrap())
+        }
+
+        detailDialog.show()
+    }
+
+    private fun launchSingleBundleStep(
+        phone: String,
+        op: OperatorData,
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String,
+        index: Int,
+        onFinished: () -> Unit
+    ) {
+        val denomination = plan.denominations[index]
+        val code = buildCode(op, phone, denomination)
+        if (!isValidBundleCode(code)) {
+            toast("تعذر إنشاء كود صالح لهذه التحويلة؛ راجع قالب USSD وإعدادات الشركة")
+            return
+        }
+        if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
+            toast("أدخل الرقم السري في إعدادات MTN أولاً")
+            navigateToSettingsSection("mtn")
+            return
+        }
+        val simId = if (op.type.key == OperatorType.SYRIATEL.key) settings.syriatelSimId else settings.mtnSimId
+        beginTransfer(
+            code, phone, op, denomination, calculatePrice(op, denomination), simId,
+            note = bundleStepNote(note, bundleTag, index, plan.denominations.size),
+            onOpened = { recordId ->
+                showBundleStepResult(
+                    recordId, denomination, index, plan.denominations.size,
+                    onSucceeded = { onFinished() },
+                    onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+                )
+            }
+        )
+    }
+
+    private fun isValidBundleCode(code: String): Boolean =
+        code.isNotBlank() && code.length <= 120 && code.none { it.isWhitespace() } &&
+            code.startsWith("*") && code.endsWith("#") &&
+            !Regex("\\\\{[^}]+\\\\}").containsMatchIn(code)
 
     private fun launchBundleStep(
         phone: String,
         op: OperatorData,
-        denominations: List<Denomination>,
-        index: Int,
-        note: String
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String,
+        index: Int
     ) {
-        if (index >= denominations.size) {
-            AlertDialog.Builder(this)
-                .setTitle("اكتملت خطة التحويل")
-                .setMessage("تم تأكيد جميع العمليات في هذه الخطة.")
-                .setPositiveButton("حسناً", null)
-                .show()
+        if (index >= plan.denominations.size) {
+            showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
-        val denomination = denominations[index]
+        val existing = bundleStepRecord(bundleTag, index, plan.denominations.size)
+        if (existing?.status == TransferStatus.SUCCEEDED) {
+            launchBundleStep(phone, op, plan, note, bundleTag, index + 1)
+            return
+        }
+        if (existing?.status == TransferStatus.PENDING) {
+            showPendingBundleResult(
+                existing,
+                onSucceeded = { launchBundleStep(phone, op, plan, note, bundleTag, index + 1) },
+                onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+            )
+            return
+        }
+
+        val denomination = plan.denominations[index]
         val code = buildCode(op, phone, denomination)
-        if (code.isBlank() || code.length > 120 || code.any { it.isWhitespace() } ||
-            !code.startsWith("*") || !code.endsWith("#") ||
-            Regex("\\{[^}]+\\}").containsMatchIn(code)) {
-            toast("تعذر إنشاء كود صالح للعملية ${index + 1}؛ أوقفت الخطة")
+        if (!isValidBundleCode(code)) {
+            toast("تعذر إنشاء كود صالح للتحويلة \${index + 1}؛ أوقفت الخطة")
+            showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
         if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
             toast("أدخل الرقم السري في إعدادات MTN أولاً؛ أوقفت الخطة")
             navigateToSettingsSection("mtn")
+            showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
-        val price = calculatePrice(op, denomination)
-        val simId = when (op.type.key) {
-            OperatorType.SYRIATEL.key -> settings.syriatelSimId
-            OperatorType.MTN.key -> settings.mtnSimId
-            else -> ""
-        }
+        val simId = if (op.type.key == OperatorType.SYRIATEL.key) settings.syriatelSimId else settings.mtnSimId
         beginTransfer(
-            code, phone, op, denomination, price, simId,
-            note = listOf(note, "خطة مجزأة ${index + 1}/${denominations.size}")
-                .filter { it.isNotBlank() }.joinToString(" • "),
+            code, phone, op, denomination, calculatePrice(op, denomination), simId,
+            note = bundleStepNote(note, bundleTag, index, plan.denominations.size),
             onOpened = { recordId ->
-                AlertDialog.Builder(this)
-                    .setTitle("تأكيد نتيجة العملية ${index + 1} من ${denominations.size}")
-                    .setMessage("تم فتح كود USSD لفئة ${denomination.formatUnits()} وحدة. بعد قراءة رد الشبكة والعودة إلى شرف، اختر النتيجة. لا تعتبر العملية ناجحة بمجرد فتح الكود.")
-                    .setPositiveButton("تأكيد النجاح والمتابعة") { _, _ ->
-                        records = records.map { if (it.id == recordId) it.copy(status = TransferStatus.SUCCEEDED) else it }
-                        storage.saveRecords(records)
-                        launchBundleStep(phone, op, denominations, index + 1, note)
-                    }
-                    .setNegativeButton("تأكيد الفشل وإيقاف الخطة") { _, _ ->
-                        records = records.map { if (it.id == recordId) it.copy(status = TransferStatus.FAILED) else it }
-                        storage.saveRecords(records)
-                        AlertDialog.Builder(this)
-                            .setTitle("أوقفت الخطة")
-                            .setMessage("تم تسجيل العملية الحالية كفاشلة. لم تُفتح أي عملية لاحقة.")
-                            .setPositiveButton("حسناً", null)
-                            .show()
-                    }
-                    .setNeutralButton("لاحقاً") { _, _ ->
-                        toast("بقيت العملية بانتظار التأكيد؛ لم تُفتح العملية التالية")
-                    }
-                    .setCancelable(false)
-                    .show()
+                showBundleStepResult(
+                    recordId, denomination, index, plan.denominations.size,
+                    onSucceeded = { launchBundleStep(phone, op, plan, note, bundleTag, index + 1) },
+                    onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+                )
             }
         )
     }
