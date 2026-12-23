@@ -601,6 +601,57 @@ class MainActivity : Activity() {
 
     private fun renderTransfer() {
         pageBody.addView(text("التحويل السريع", 20f, C_TEXT, true))
+
+        // Quick balance shortcuts reuse the exact per-carrier USSD query code and SIM
+        // saved in the existing SIM-balance settings section.
+        val carrierBalanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun addBalanceShortcut(
+            key: String,
+            title: String,
+            accent: Int,
+            darkText: Boolean
+        ) {
+            val snapshot = storage.loadBalanceSnapshot(key)
+            val amountLabel = snapshot.amount?.let { formatPlainNumber(it) } ?: "استعلام"
+            val shortcut = button("$title  •  $amountLabel") {
+                val credentials = settings.credentialsFor(key)
+                val code = credentials.balanceQueryCode.trim()
+                val simId = if (key == OperatorType.MTN.key) settings.mtnSimId else settings.syriatelSimId
+                if (code.isBlank()) {
+                    toast("احفظ كود استعلام $title أولاً في قسم أرصدة الشرائح")
+                    showPage("balances")
+                } else {
+                    runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
+                        .onFailure { toast(it.message ?: "تعذر فتح كود استعلام $title") }
+                }
+            }.apply {
+                textSize = 15f
+                minHeight = dp(48)
+                setTextColor(if (darkText) Color.rgb(25, 25, 25) else Color.WHITE)
+                background = rounded(accent, 12)
+                contentDescription = "فتح كود الاستعلام عن رصيد $title. آخر رصيد محفوظ: $amountLabel"
+            }
+            carrierBalanceRow.addView(shortcut, LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+                if (key == OperatorType.MTN.key) leftMargin = dp(4) else rightMargin = dp(4)
+            })
+        }
+        addBalanceShortcut(
+            OperatorType.SYRIATEL.key, "رصيد سيريتل",
+            Color.rgb(205, 43, 53), false
+        )
+        addBalanceShortcut(
+            OperatorType.MTN.key, "رصيد MTN",
+            Color.rgb(255, 196, 0), true
+        )
+        pageBody.addView(carrierBalanceRow, matchWrap())
+        pageBody.addView(text(
+            "يعرض كل زر آخر رصيد محفوظ، ويفتح كود الاستعلام المحدد في إعدادات شريحته. بعد رد الشركة أدخل القراءة في قسم أرصدة الشرائح.",
+            12f, C_MUTED, false
+        ), matchWrap())
+
         pageBody.addView(label("رقم الهاتف"))
         val phoneSuggestionAdapter = ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
