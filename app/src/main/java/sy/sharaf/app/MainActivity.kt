@@ -208,36 +208,42 @@ class MainActivity : Activity() {
             setBackgroundColor(C_BG)
             setRtlCompat(this, true)
         }
+        // Keep one compact header so more of the simple transfer screen remains
+        // visible on older Samsung Duos displays.
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
             setBackgroundColor(C_BG)
         }
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(text("شرف", 24f, C_TEXT, true))
-        brand.addView(text("أداة تحويل الرصيد", 12f, C_MUTED, false))
         val menuButton = navButton("☰") { showSideMenu() }
-        bar.addView(menuButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
-        bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        pageTitle = text("التحويل", 15f, C_BLUE, true)
-        bar.addView(pageTitle)
-        backButton = navButton("رجوع") { navigateBack() }
-        bar.addView(backButton, LinearLayout.LayoutParams(dp(80), dp(48)).apply { leftMargin = dp(8) })
-        root.addView(bar)
-
-        val appearanceRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(2), dp(12), dp(8))
+        bar.addView(menuButton, LinearLayout.LayoutParams(dp(42), dp(44)).apply {
+            rightMargin = dp(6)
+        })
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        appearanceRow.addView(navButton(if (settings.silentMode) "الصامت: مفعّل" else "الصامت: متوقف") {
-            toggleSilentMode()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
-        appearanceRow.addView(navButton(if (settings.darkMode) "المظهر: داكن" else "المظهر: فاتح") {
+        brand.addView(text("شرف", 22f, C_TEXT, true))
+        bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        pageTitle = text("التحويل", 16f, C_BLUE, true)
+        bar.addView(pageTitle, LinearLayout.LayoutParams(-2, -2).apply {
+            leftMargin = dp(6)
+        })
+        val themeButton = navButton(if (settings.darkMode) "☼" else "☾") {
             toggleDarkMode()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
-        root.addView(appearanceRow)
+        }.apply {
+            textSize = 23f
+            contentDescription = "تبديل المظهر"
+        }
+        bar.addView(themeButton, LinearLayout.LayoutParams(dp(42), dp(44)).apply {
+            leftMargin = dp(4)
+        })
+        backButton = navButton("رجوع") { navigateBack() }
+        bar.addView(backButton, LinearLayout.LayoutParams(dp(66), dp(44)).apply {
+            leftMargin = dp(4)
+        })
+        root.addView(bar)
 
         val divider = View(this).apply { setBackgroundColor(C_RAISED) }
         root.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
@@ -249,7 +255,7 @@ class MainActivity : Activity() {
         }
         pageBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(24))
+            setPadding(dp(12), dp(8), dp(12), dp(16))
         }
         scroll.addView(pageBody)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -304,6 +310,14 @@ class MainActivity : Activity() {
             confirmAndOpenDialer("إهداء الرصيد", SYRIATEL_GIFT_BALANCE_CODE)
         }, matchWrap())
         panel.addView(separator())
+        panel.addView(button(if (settings.silentMode) "إيقاف الوضع الصامت" else "تفعيل الوضع الصامت") {
+            drawer.dismiss()
+            toggleSilentMode()
+        }, matchWrap())
+        panel.addView(button(if (settings.darkMode) "التبديل إلى المظهر الفاتح" else "التبديل إلى المظهر الداكن") {
+            drawer.dismiss()
+            toggleDarkMode()
+        }, matchWrap())
         panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
         // Make the complete drawer usable on compact and older phone displays.
         val menuScroll = ScrollView(this).apply {
@@ -585,7 +599,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderTransfer() {
-        pageBody.addView(text("التحويل السريع", 18f, C_TEXT, true))
+        pageBody.addView(text("التحويل السريع", 20f, C_TEXT, true))
         pageBody.addView(label("رقم الهاتف"))
         val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
             setTextDirectionCompat(this, false)
@@ -596,7 +610,7 @@ class MainActivity : Activity() {
         pendingTransferPhone = ""
         pageBody.addView(phoneInput, matchWrap())
 
-        val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 12f, C_MUTED, false)
+        val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
         val addCustomerForPhone = button("إضافة اسم لهذا الرقم") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
@@ -613,7 +627,7 @@ class MainActivity : Activity() {
 
         val bundleTargetInput = edit("مثال: 2000", false,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
-            textSize = 21f
+            textSize = 23f
             minHeight = dp(64)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
         }
@@ -648,52 +662,65 @@ class MainActivity : Activity() {
                 bundlePlansPanel.visibility = View.VISIBLE
                 return
             }
-            bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
+            bundlePlansPanel.addView(text("خطة التحويل", 20f, C_BLUE, true), matchWrap())
             plans.forEachIndexed { planIndex, plan ->
                 val tagKey = "${phone}|${op.type.key}|${formatPlainNumber(target)}|${planIndex}"
                 if (bundleTags.size > 80) bundleTags.clear()
                 val bundleTag = bundleTags.getOrPut(tagKey) {
                     "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
                 }
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = rounded(C_PANEL, 12)
+                if (planIndex > 0) bundlePlansPanel.addView(separator())
+
+                val titleRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                 }
-                val match = if (plan.exactMatch) "مطابق تماماً" else "زيادة ${formatPlainNumber(plan.difference)} وحدة"
-                card.addView(text("الخطة ${planIndex + 1}  •  ${plan.denominations.size} تحويلات", 17f, C_TEXT, true), matchWrap())
-                card.addView(text(
-                    "المطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة  •  المجموع: ${formatPlainNumber(plan.plannedUnits)} وحدة\n$match",
-                    14f, C_BLUE, true
-                ), matchWrap())
+                titleRow.addView(text("الخطة ${planIndex + 1}", 18f, C_TEXT, true),
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                titleRow.addView(text("${formatPlainNumber(plan.plannedUnits)} وحدة", 22f, C_BLUE, true))
+                bundlePlansPanel.addView(titleRow, matchWrap())
+                val match = if (plan.exactMatch) "مطابقة للكمية المطلوبة" else
+                    "زيادة ${formatPlainNumber(plan.difference)} وحدة عن المطلوب"
+                bundlePlansPanel.addView(text(match, 15f, C_MUTED, false), matchWrap())
+
                 plan.denominations.forEachIndexed { index, denomination ->
                     val item = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(3), 0, dp(3))
+                    }
+                    val details = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(8), dp(6), dp(8), dp(6))
-                        background = rounded(C_RAISED, 9)
                     }
-                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 17f, C_TEXT, true), matchWrap())
+                    details.addView(text("${index + 1} ـ ${denomination.formatUnits()} وحدة", 20f, C_TEXT, true),
+                        matchWrap())
                     val transferCode = buildCode(op, phone, denomination)
-                    item.addView(text(
-                        if (transferCode.isBlank()) "أكمل بيانات الشركة في الإعدادات لإظهار الكود" else transferCode,
-                        13f, C_BLUE, true
+                    details.addView(text(
+                        if (transferCode.isBlank()) "أكمل بيانات الشركة لإظهار الكود" else transferCode,
+                        15f, C_BLUE, true
                     ), matchWrap())
-                    item.addView(button("تحويل بهذه الكمية") {
+                    item.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                    item.addView(button("تحويل") {
                         launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
                             scheduleBundlePlansRefresh()
                         }
-                    }, LinearLayout.LayoutParams(-1, dp(54)))
-                    card.addView(item, matchWrap())
+                    }, LinearLayout.LayoutParams(dp(104), -2))
+                    bundlePlansPanel.addView(item, matchWrap())
                 }
-                card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
+
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                actions.addView(button("بدء الخطة") {
                     if (!isValidSyrianMobile(phone)) toast("أدخل رقم هاتف سوري صحيحاً أولاً")
                     else launchBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, 0)
-                }, matchWrap())
-                card.addView(button("تعديل تفاصيل الخطة ${planIndex + 1}") {
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                actions.addView(button("تعديل") {
                     showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim(), bundleTag)
-                }, matchWrap())
-                bundlePlansPanel.addView(card, matchWrap())
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                bundlePlansPanel.addView(actions, matchWrap())
             }
             bundlePlansPanel.visibility = View.VISIBLE
         }
@@ -757,15 +784,15 @@ class MainActivity : Activity() {
 
         val autoFillSwitch = CheckBox(this).apply {
             text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
-            textSize = 19f
-            minHeight = dp(52)
+            textSize = 17f
+            minHeight = dp(48)
             setTextColor(C_TEXT)
             isChecked = settings.autoFillDenomination
             setPadding(0, dp(8), 0, dp(8))
             setSoundEffectsEnabled(!settings.silentMode)
         }
         pageBody.addView(autoFillSwitch, matchWrap())
-        val compactWidth = isCompactWidth()
+        val compactWidth = false // Keep balance and price side by side, as in the supplied sketch.
         val balancePriceRow = LinearLayout(this).apply {
             orientation = if (compactWidth) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
@@ -776,7 +803,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = rounded(C_PANEL, 12)
         }
-        balanceColumn.addView(label("الرصيد / الفئة"))
+        balanceColumn.addView(label("الرصيد"))
         val denomSpinner = spinner(emptyList())
         balanceColumn.addView(denomSpinner, matchWrap())
         val priceColumn = LinearLayout(this).apply {
@@ -786,10 +813,10 @@ class MainActivity : Activity() {
         }
         priceColumn.addView(label("السعر النهائي"))
         val balanceText = text("—", 22f, C_TEXT, true)
-        balanceColumn.addView(balanceText)
+        balanceColumn.addView(balanceText.apply { textSize = 25f; gravity = Gravity.CENTER })
         val priceText = text("—", 22f, C_BLUE, true)
-        priceColumn.addView(priceText)
-        val breakdown = text("يُحسب وفق إعداداتك", 10f, C_MUTED, false)
+        priceColumn.addView(priceText.apply { textSize = 23f; gravity = Gravity.CENTER })
+        val breakdown = text("يُحسب وفق إعداداتك", 13f, C_MUTED, false)
         priceColumn.addView(breakdown)
         val balanceParams = if (compactWidth) {
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
@@ -2713,7 +2740,7 @@ class MainActivity : Activity() {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
-        textSize = 21f
+        textSize = 22f
         this.inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(C_PANEL, 10)
@@ -2728,7 +2755,7 @@ class MainActivity : Activity() {
         minimumHeight = dp(64)
     }
 
-    private fun label(value: String) = text(value, 14f, C_TEXT, true).apply {
+    private fun label(value: String) = text(value, 16f, C_TEXT, true).apply {
         setPadding(0, dp(12), 0, dp(5))
     }
 
