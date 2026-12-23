@@ -884,7 +884,7 @@ class MainActivity : Activity() {
         val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val denom = matchingDenomination(op, bundleTargetInput.text.toString())
+            val denom = findMatchingDenomination(op, bundleTargetInput.text.toString())
             val code = buildCode(op, phone, denom)
             val note = notesInput.text.toString().trim()
             if (!isValidSyrianMobile(phone) || op == null) {
