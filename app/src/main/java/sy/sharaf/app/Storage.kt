@@ -3,6 +3,8 @@ package sy.sharaf.app
 import android.content.Context
 import android.os.Build
 import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 import java.lang.reflect.Method
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -236,6 +238,212 @@ class LocalStorage(context: Context) {
         val saved = prefs.edit().putString("balance_checks_json", json).commit()
         return saved && loadBalanceChecks() == updated
     }
+
+
+    /**
+     * Full portable backup payload. Credentials are deliberately included only here
+     * so the caller can encrypt the file with a password before writing it outside
+     * the app's private storage.
+     */
+    fun exportBackupPayload(): String {
+        val current = loadSettings()
+        val settingsJson = JSONObject().apply {
+            put("syriatelTemplate", current.syriatelTemplate)
+            put("mtnTemplate", current.mtnTemplate)
+            put("pin", current.pin)
+            put("binCode", current.binCode)
+            put("distributorCode", current.distributorCode)
+            put("distributorPassword", current.distributorPassword)
+            put("usdRate", current.usdRate)
+            put("profitType", current.profitType)
+            put("profitValue", current.profitValue)
+            put("mtnProfitPercent", current.mtnProfitPercent)
+            put("syriatelProfitPercent", current.syriatelProfitPercent)
+            put("roundingStep", current.roundingStep)
+            put("syriatelSimId", current.syriatelSimId)
+            put("mtnSimId", current.mtnSimId)
+            put("balanceRefreshMinutes", current.balanceRefreshMinutes)
+            put("balanceAutoRefreshEnabled", current.balanceAutoRefreshEnabled)
+            put("mtnMinimumBalance", current.mtnMinimumBalance ?: JSONObject.NULL)
+            put("syriatelMinimumBalance", current.syriatelMinimumBalance ?: JSONObject.NULL)
+            put("darkMode", current.darkMode)
+            put("silentMode", current.silentMode)
+            put("autoFillDenomination", current.autoFillDenomination)
+            val credentials = JSONObject()
+            current.operatorCredentials.forEach { (key, value) ->
+                credentials.put(key, JSONObject().apply {
+                    put("pin", value.pin)
+                    put("binCode", value.binCode)
+                    put("distributorCode", value.distributorCode)
+                    put("distributorPassword", value.distributorPassword)
+                    put("serviceB", value.serviceB)
+                    put("serviceC", value.serviceC)
+                    put("serviceD", value.serviceD)
+                    put("serviceE", value.serviceE)
+                    put("balanceQueryCode", value.balanceQueryCode)
+                })
+            }
+            put("operatorCredentials", credentials)
+        }
+        val balances = JSONObject()
+        listOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key).forEach { key ->
+            val snapshot = loadBalanceSnapshot(key)
+            balances.put(key, JSONObject().apply {
+                put("responseText", snapshot.responseText)
+                put("amount", snapshot.amount ?: JSONObject.NULL)
+                put("updatedAt", snapshot.updatedAt)
+                put("error", snapshot.error)
+            })
+        }
+        val alertStates = JSONObject()
+        listOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key).forEach { key ->
+            alertStates.put(key, JSONObject().apply {
+                put("active", prefs.getBoolean("balance_alert_active.$key", false))
+                put("threshold", prefs.getString("balance_alert_threshold.$key", null) ?: JSONObject.NULL)
+            })
+        }
+        return JSONObject().apply {
+            put("format", "SHARAF_BACKUP")
+            put("schemaVersion", 1)
+            put("createdAt", System.currentTimeMillis())
+            put("settings", settingsJson)
+            put("catalogJson", loadCatalogJson())
+            put("catalogLastCheck", loadCatalogLastCheck())
+            put("catalogLastUpdate", loadCatalogLastUpdate())
+            put("customers", org.json.JSONArray(serializeCustomers(loadCustomers())))
+            put("records", org.json.JSONArray(serializeRecords(loadRecords())))
+            put("balances", balances)
+            put("balanceChecks", org.json.JSONArray(serializeBalanceChecks(loadBalanceChecks())))
+            put("balanceAlerts", org.json.JSONArray(serializeBalanceAlerts(loadBalanceAlerts())))
+            put("balanceAlertStates", alertStates)
+        }.toString()
+    }
+
+    /** Validates a whole backup before changing local data, then re-encrypts secrets
+     * with this installation's own Android Keystore key.
+     */
+    fun restoreBackupPayload(payload: String): Boolean = runCatching {
+        val root = JSONObject(payload)
+        require(root.optString("format") == "SHARAF_BACKUP") { "هذا الملف ليس نسخة احتياطية من شرف" }
+        require(root.optInt("schemaVersion", -1) == 1) { "إصدار النسخة الاحتياطية غير مدعوم" }
+
+        val settingsObject = root.getJSONObject("settings")
+        fun optionalNumber(key: String): Double? {
+            if (!settingsObject.has(key) || settingsObject.isNull(key)) return null
+            return settingsObject.optDouble(key, Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
+                ?: throw IllegalArgumentException("قيمة إعداد غير صالحة: $key")
+        }
+        val credentialsObject = settingsObject.optJSONObject("operatorCredentials") ?: JSONObject()
+        val credentials = linkedMapOf<String, OperatorCredentials>()
+        val credentialKeys = credentialsObject.keys()
+        while (credentialKeys.hasNext()) {
+            val key = credentialKeys.next()
+            require(key.matches(Regex("[a-z][a-z0-9_-]{1,30}"))) { "رمز شركة غير صالح في النسخة" }
+            val item = credentialsObject.getJSONObject(key)
+            credentials[key] = OperatorCredentials(
+                pin = item.optString("pin", ""),
+                binCode = item.optString("binCode", ""),
+                distributorCode = item.optString("distributorCode", ""),
+                distributorPassword = item.optString("distributorPassword", ""),
+                serviceB = item.optString("serviceB", ""),
+                serviceC = item.optString("serviceC", ""),
+                serviceD = item.optString("serviceD", ""),
+                serviceE = item.optString("serviceE", ""),
+                balanceQueryCode = item.optString("balanceQueryCode", "")
+            )
+        }
+        val settings = AppSettings(
+            syriatelTemplate = settingsObject.optString("syriatelTemplate", ""),
+            mtnTemplate = settingsObject.optString("mtnTemplate", ""),
+            pin = settingsObject.optString("pin", ""),
+            binCode = settingsObject.optString("binCode", ""),
+            distributorCode = settingsObject.optString("distributorCode", ""),
+            distributorPassword = settingsObject.optString("distributorPassword", ""),
+            operatorCredentials = credentials,
+            usdRate = settingsObject.optDouble("usdRate", 0.0),
+            profitType = settingsObject.optString("profitType", "PERCENT"),
+            profitValue = settingsObject.optDouble("profitValue", 5.0),
+            mtnProfitPercent = settingsObject.optDouble("mtnProfitPercent", 5.0),
+            syriatelProfitPercent = settingsObject.optDouble("syriatelProfitPercent", 5.0),
+            roundingStep = settingsObject.optInt("roundingStep", 1).coerceIn(0, 100000),
+            syriatelSimId = settingsObject.optString("syriatelSimId", ""),
+            mtnSimId = settingsObject.optString("mtnSimId", ""),
+            balanceRefreshMinutes = settingsObject.optInt("balanceRefreshMinutes", 60).coerceIn(15, 1440),
+            balanceAutoRefreshEnabled = settingsObject.optBoolean("balanceAutoRefreshEnabled", false),
+            mtnMinimumBalance = optionalNumber("mtnMinimumBalance"),
+            syriatelMinimumBalance = optionalNumber("syriatelMinimumBalance"),
+            darkMode = settingsObject.optBoolean("darkMode", true),
+            silentMode = settingsObject.optBoolean("silentMode", false),
+            autoFillDenomination = settingsObject.optBoolean("autoFillDenomination", true)
+        )
+        require(settings.usdRate.isFinite() && settings.usdRate >= 0.0) { "سعر الصرف في النسخة غير صالح" }
+        require(settings.mtnProfitPercent.isFinite() && settings.mtnProfitPercent in 0.0..1000.0) { "نسبة ربح MTN غير صالحة" }
+        require(settings.syriatelProfitPercent.isFinite() && settings.syriatelProfitPercent in 0.0..1000.0) { "نسبة ربح سيريتل غير صالحة" }
+
+        val catalogJson = root.getString("catalogJson")
+        validateCatalog(catalogJson)
+        val customersArray = root.getJSONArray("customers")
+        val customers = deserializeCustomers(customersArray.toString())
+        require(customers.size == customersArray.length()) { "بعض جهات الاتصال في النسخة غير صالحة" }
+        val recordsArray = root.getJSONArray("records")
+        val records = deserializeRecords(recordsArray.toString())
+        require(records.size == recordsArray.length()) { "بعض سجلات التحويل في النسخة غير صالحة" }
+        val checksArray = root.optJSONArray("balanceChecks") ?: org.json.JSONArray()
+        val checks = deserializeBalanceChecks(checksArray.toString())
+        require(checks.size == checksArray.length()) { "سجل فحوصات الرصيد غير صالح" }
+        val alertsArray = root.optJSONArray("balanceAlerts") ?: org.json.JSONArray()
+        val alerts = deserializeBalanceAlerts(alertsArray.toString())
+        require(alerts.size == alertsArray.length()) { "سجل تنبيهات الرصيد غير صالح" }
+
+        val balancesObject = root.optJSONObject("balances") ?: JSONObject()
+        val snapshots = listOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key).map { key ->
+            val item = balancesObject.optJSONObject(key) ?: JSONObject()
+            val amount = if (!item.has("amount") || item.isNull("amount")) null else
+                item.optDouble("amount", Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
+                    ?: throw IllegalArgumentException("قيمة رصيد $key غير صالحة")
+            BalanceSnapshot(
+                operatorKey = key,
+                responseText = item.optString("responseText", ""),
+                amount = amount,
+                updatedAt = item.optLong("updatedAt", 0L).coerceAtLeast(0L),
+                error = item.optString("error", "")
+            )
+        }
+        val alertStates = root.optJSONObject("balanceAlertStates") ?: JSONObject()
+
+        // Save credentials first using this installation's secure storage mechanism.
+        check(saveSettings(settings)) { "تعذر حفظ إعدادات أو بيانات الدخول المشفرة" }
+        val editor = prefs.edit()
+            .putString("catalog_json", catalogJson)
+            .putLong("catalog_last_check", root.optLong("catalogLastCheck", 0L).coerceAtLeast(0L))
+            .putLong("catalog_last_update", root.optLong("catalogLastUpdate", 0L).coerceAtLeast(0L))
+            .putString("customers_json", serializeCustomers(customers))
+            .putString("transfer_records", serializeRecords(records))
+            .putString("balance_checks_json", serializeBalanceChecks(checks))
+            .putString("balance_alerts_json", serializeBalanceAlerts(alerts))
+        snapshots.forEach { snapshot ->
+            val key = snapshot.operatorKey
+            editor.putString("balance.$key.response", snapshot.responseText)
+                .putString("balance.$key.amount", snapshot.amount?.toString() ?: "")
+                .putLong("balance.$key.updated_at", snapshot.updatedAt)
+                .putString("balance.$key.error", snapshot.error)
+            val state = alertStates.optJSONObject(key) ?: JSONObject()
+            editor.putBoolean("balance_alert_active.$key", state.optBoolean("active", false))
+            if (state.has("threshold") && !state.isNull("threshold")) {
+                editor.putString("balance_alert_threshold.$key", state.optString("threshold"))
+            } else {
+                editor.remove("balance_alert_threshold.$key")
+            }
+        }
+        check(editor.commit()) { "تعذر كتابة ملف البيانات المستعادة" }
+        check(loadSettings().mtnSimId == settings.mtnSimId &&
+            loadSettings().syriatelSimId == settings.syriatelSimId &&
+            loadCustomers() == customers &&
+            loadRecords() == records &&
+            loadCatalogJson() == catalogJson) { "تعذر التحقق من استعادة بعض البيانات" }
+        true
+    }.getOrDefault(false)
+
 }
 
 /**

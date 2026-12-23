@@ -306,6 +306,9 @@ fun cleanSyrianPhone(raw: String): String {
     return digits
 }
 
+fun customerSuggestionPhone(suggestion: String): String =
+    cleanSyrianPhone(suggestion.substringBefore("  •  "))
+
 fun isValidSyrianMobile(phone: String): Boolean = phone.length == 10 && phone.startsWith("09") && phone.all { it.isDigit() }
 
 fun detectOperator(phone: String, operators: Map<OperatorType, OperatorData>): OperatorType? {

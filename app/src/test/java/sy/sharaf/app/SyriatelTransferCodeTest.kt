@@ -29,6 +29,11 @@ class SyriatelTransferCodeTest {
         assertEquals("*150*4*123*456*7890*7890#", code)
     }
 
+
+    @Test fun selectingSavedCustomerSuggestionReturnsOnlyItsSyrianPhone() {
+        assertEquals("0994231244", customerSuggestionPhone("0994231244  •  عبدالرحمن شرف"))
+    }
+
     @Test fun transferTemplateUsesCustomerPhoneTwiceAndAmountOnce() {
         val code = buildUssdCode(
             "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#",

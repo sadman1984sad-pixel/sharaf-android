@@ -17,17 +17,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.Environment
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.AutoCompleteTextView
 import android.widget.ArrayAdapter
@@ -65,6 +64,10 @@ private const val REQ_CALL_PHONE = 4101
 private const val REQ_READ_PHONE = 4102
 private const val REQ_CREATE_CSV = 4103
 private const val REQ_PICK_CONTACT = 4104
+private const val REQ_PICK_TRANSFER_CONTACT = 4107
+private const val REQ_READ_CONTACTS = 4106
+private const val REQ_CREATE_BACKUP = 4108
+private const val REQ_RESTORE_BACKUP = 4109
 private const val REQ_BALANCE_PERMISSION = 4105
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
@@ -90,6 +93,10 @@ class MainActivity : Activity() {
     private var customers: List<Customer> = emptyList()
     private var availableSims: List<SimOption> = emptyList()
     private var pendingTransferPhone = ""
+    private var contactSearchGeneration = 0L
+    private var contactPermissionRequested = false
+    private val contactSearchExecutor = Executors.newSingleThreadExecutor()
+    private val contactNameByPhone = mutableMapOf<String, String>()
     private var historySearchQuery = ""
     private var historyFromDate = ""
     private var historyToDate = ""
@@ -102,8 +109,10 @@ class MainActivity : Activity() {
     private var selectedOtherOperatorKey = ""
     private var pendingCall: (() -> Unit)? = null
     private var pendingCsv = ""
+    private var pendingBackupFileContent = ""
     // Expensive split-plan searches run away from Android's main/UI thread.
     private val bundlePlannerExecutor = Executors.newSingleThreadExecutor()
+    private val balanceQueryExecutor = Executors.newSingleThreadExecutor()
     private val bundlePlanHandler = Handler(Looper.getMainLooper())
     private var bundlePlanGeneration = 0L
     private var bundlePlanFuture: Future<*>? = null
@@ -153,28 +162,10 @@ class MainActivity : Activity() {
         }
     }
 
-    // Hide the soft keyboard when the user taps outside the active field.
-    // This lets the user reach the inline plans and scroll on compact legacy phones.
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            val focused = currentFocus
-            if (focused is EditText) {
-                val location = IntArray(2)
-                focused.getLocationOnScreen(location)
-                val x = event.rawX
-                val y = event.rawY
-                val insideFocusedField =
-                    x >= location[0] && x <= location[0] + focused.width &&
-                    y >= location[1] && y <= location[1] + focused.height
-                if (!insideFocusedField) {
-                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
-                        ?.hideSoftInputFromWindow(focused.windowToken, 0)
-                    focused.clearFocus()
-                }
-            }
-        }
-        return super.dispatchTouchEvent(event)
-    }
+    // Do not intercept touch events globally: Android's native EditText selection
+    // handles long-press, drag handles, and the copy/paste contextual action mode.
+    // The previous dispatchTouchEvent override cleared focus during that gesture on
+    // legacy Android devices, causing the system text-selection UI to crash the app.
 
     private fun showSplashScreen() {
         // Use the approved complete Sharaf splash artwork (not a placeholder logo).
@@ -284,7 +275,8 @@ class MainActivity : Activity() {
             "دليل الزبائن" to "customers",
             "أرصدة الشرائح" to "balances",
             "أكواد الشبكات (سيريتل وMTN)" to "codes",
-            "إعدادات التحويل والشركات" to "settings"
+            "إعدادات التحويل والشركات" to "settings",
+            "حفظ المعلومات واستعادتها" to "backup"
         )
         entries.forEach { (title, destination) ->
             panel.addView(button(title) {
@@ -419,6 +411,7 @@ class MainActivity : Activity() {
             "settings" -> "الإعدادات"
             "customers" -> "دليل الزبائن"
             "balances" -> "أرصدة الشرائح"
+            "backup" -> "حفظ المعلومات واستعادتها"
             "codes" -> "أكواد الشبكات"
             else -> "التحويل"
         }
@@ -430,6 +423,7 @@ class MainActivity : Activity() {
             "settings" -> renderSettings()
             "customers" -> renderCustomers()
             "balances" -> renderBalances()
+            "backup" -> renderBackupRestore()
             "codes" -> renderNetworkCodes()
             else -> renderTransfer()
         }
@@ -445,6 +439,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         cancelPendingBundlePlans()
+        contactSearchGeneration += 1L
+        contactSearchExecutor.shutdownNow()
         bundlePlannerExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -624,8 +620,7 @@ class MainActivity : Activity() {
                     toast("احفظ كود استعلام $title أولاً في قسم أرصدة الشرائح")
                     showPage("balances")
                 } else {
-                    runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
-                        .onFailure { toast(it.message ?: "تعذر فتح كود استعلام $title") }
+                    startBalanceQuery(key, title, code, simId)
                 }
             }.apply {
                 textSize = 15f
@@ -648,7 +643,7 @@ class MainActivity : Activity() {
         )
         pageBody.addView(carrierBalanceRow, matchWrap())
         pageBody.addView(text(
-            "يعرض كل زر آخر رصيد محفوظ، ويفتح كود الاستعلام المحدد في إعدادات شريحته. بعد رد الشركة أدخل القراءة في قسم أرصدة الشرائح.",
+            "ينفذ كل زر كود USSD المحفوظ للشريحة المحددة ويعرض رد الشركة داخل شرف تلقائياً على Android 8.0 فأحدث. على الإصدارات الأقدم يفتح شاشة الاتصال كحل متوافق.",
             12f, C_MUTED, false
         ), matchWrap())
 
@@ -656,7 +651,6 @@ class MainActivity : Activity() {
         val phoneSuggestionAdapter = ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
         )
-        val visiblePhoneSuggestionNumbers = mutableListOf<String>()
         val phoneInput = AutoCompleteTextView(this).apply {
             hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
             setTextColor(C_TEXT)
@@ -675,7 +669,17 @@ class MainActivity : Activity() {
             if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
         }
         pendingTransferPhone = ""
-        pageBody.addView(phoneInput, matchWrap())
+        val phoneEntryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        phoneEntryRow.addView(phoneInput, LinearLayout.LayoutParams(0, -2, 1f))
+        phoneEntryRow.addView(button("👤") {
+            runCatching {
+                startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_PICK_TRANSFER_CONTACT)
+            }.onFailure { toast("تعذر فتح سجل الأسماء") }
+        }, LinearLayout.LayoutParams(dp(58), dp(64)).apply { leftMargin = dp(6) })
+        pageBody.addView(phoneEntryRow, matchWrap())
 
         val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
@@ -1133,6 +1137,7 @@ class MainActivity : Activity() {
         // on every digit typed into the recipient field.
         val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
         var applyingPhoneSuggestion = false
+        var updateCustomerMatch: (String) -> Unit = {}
 
         fun refreshPhoneSuggestions(rawPhone: String) {
             if (applyingPhoneSuggestion) return
@@ -1141,29 +1146,48 @@ class MainActivity : Activity() {
             val rawQuery = rawPhone.filter { it.isDigit() }
             val query = normalizeDigits(rawQuery)
             phoneSuggestionAdapter.clear()
-            visiblePhoneSuggestionNumbers.clear()
             if (query.length < 3) {
                 phoneInput.dismissDropDown()
                 return
             }
-            val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
-            matches.forEach { customer ->
-                visiblePhoneSuggestionNumbers.add(cleanSyrianPhone(customer.phone))
-                phoneSuggestionAdapter.add(rawQuery + "  •  " + customer.name + "  •  " + customer.phone)
-            }
-            phoneSuggestionAdapter.notifyDataSetChanged()
-            if (matches.isNotEmpty() && phoneInput.hasFocus()) {
-                phoneInput.post {
+            val localMatches = findCustomersByPhoneDigits(customers, query, limit = 20)
+            val suggestions = linkedMapOf<String, String>()
+            localMatches.forEach { suggestions[cleanSyrianPhone(it.phone)] = it.name }
+            fun publishSuggestions() {
+                if (applyingPhoneSuggestion || !phoneInput.hasFocus()) return
+                phoneSuggestionAdapter.clear()
+                suggestions.forEach { (number, name) -> phoneSuggestionAdapter.add("$number  •  $name") }
+                phoneSuggestionAdapter.notifyDataSetChanged()
+                if (suggestions.isNotEmpty()) phoneInput.post {
                     if (!applyingPhoneSuggestion && phoneInput.hasFocus()) phoneInput.showDropDown()
+                } else phoneInput.dismissDropDown()
+            }
+            publishSuggestions()
+            if (checkSelfPermissionCompat(Manifest.permission.READ_CONTACTS)) {
+                val generation = ++contactSearchGeneration
+                contactSearchExecutor.execute {
+                    val matches = queryDeviceContacts(query, 20)
+                    runOnUiThread {
+                        if (generation != contactSearchGeneration || isFinishing) return@runOnUiThread
+                        matches.forEach { (number, name) ->
+                            contactNameByPhone[number] = name
+                            if (!suggestions.containsKey(number)) suggestions[number] = name
+                        }
+                        publishSuggestions()
+                        updateCustomerMatch(phoneInput.text.toString())
+                    }
                 }
-            } else {
-                phoneInput.dismissDropDown()
+            } else if (!contactPermissionRequested) {
+                pendingTransferPhone = phoneInput.text.toString()
+                contactPermissionRequested = true
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_READ_CONTACTS)
             }
         }
 
-        fun refreshCustomerMatch(rawPhone: String) {
+        updateCustomerMatch = { rawPhone ->
             val phone = cleanSyrianPhone(rawPhone)
             val customer = if (phone.isBlank()) null else customerByPhone[phone]
+            val deviceContactName = if (phone.isBlank()) null else contactNameByPhone[phone]
             when {
                 phone.isBlank() -> {
                     customerMatchText.text = "سيظهر اسم الزبون المحفوظ عند إدخال الرقم"
@@ -1175,8 +1199,13 @@ class MainActivity : Activity() {
                     customerMatchText.setTextColor(C_BLUE)
                     addCustomerForPhone.visibility = View.GONE
                 }
+                deviceContactName != null -> {
+                    customerMatchText.text = "جهة الاتصال: $deviceContactName"
+                    customerMatchText.setTextColor(C_BLUE)
+                    addCustomerForPhone.visibility = View.GONE
+                }
                 isValidSyrianMobile(phone) -> {
-                    customerMatchText.text = "هذا الرقم غير محفوظ في دليل الزبائن"
+                    customerMatchText.text = "هذا الرقم غير محفوظ في سجل الهاتف"
                     customerMatchText.setTextColor(C_MUTED)
                     addCustomerForPhone.visibility = View.VISIBLE
                 }
@@ -1189,14 +1218,17 @@ class MainActivity : Activity() {
         }
 
         phoneInput.setOnItemClickListener { _, _, position, _ ->
-            val selectedPhone = visiblePhoneSuggestionNumbers.getOrNull(position)
-            if (!selectedPhone.isNullOrBlank()) {
+            // Read from the adapter's currently filtered row, not a parallel list
+            // that can become misaligned when ArrayAdapter applies its own filtering.
+            val selectedSuggestion = phoneSuggestionAdapter.getItem(position).orEmpty()
+            val selectedPhone = cleanSyrianPhone(selectedSuggestion.substringBefore("  • ").trim())
+            if (isValidSyrianMobile(selectedPhone)) {
                 applyingPhoneSuggestion = true
                 phoneInput.setText(selectedPhone, false)
                 phoneInput.setSelection(phoneInput.text.length)
                 phoneInput.dismissDropDown()
                 applyingPhoneSuggestion = false
-                refreshCustomerMatch(selectedPhone)
+                updateCustomerMatch(selectedPhone)
                 refreshPreview()
                 scheduleBundlePlansRefresh()
             }
@@ -1213,13 +1245,13 @@ class MainActivity : Activity() {
                     val idx = opEntries.indexOfFirst { it.type == found }
                     if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
                 }
-                refreshCustomerMatch(phone)
+                updateCustomerMatch(phone)
                 refreshPreview()
                 scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        refreshCustomerMatch(phoneInput.text.toString())
+        updateCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
         scheduleBundlePlansRefresh()
     }
@@ -1753,6 +1785,237 @@ class MainActivity : Activity() {
         showPage("history")
     }
 
+    /**
+     * Runs a saved carrier balance USSD query and shows the network response in-app.
+     * Android 8+ exposes the USSD callback API; older Android versions fall back to
+     * the dialer because they cannot return the carrier response to third-party apps.
+     */
+    private fun startBalanceQuery(operatorKey: String, title: String, code: String, simId: String) {
+        if (Build.VERSION.SDK_INT < 26) {
+            runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
+                .onSuccess { toast("هذا الإصدار لا يعيد رد USSD إلى التطبيقات؛ أكمل الاستعلام من شاشة الاتصال") }
+                .onFailure { toast(it.message ?: "تعذر فتح كود الاستعلام") }
+            return
+        }
+        val subscriptionId = subscriptionIdFromSimId(simId)
+        if (subscriptionId < 0) {
+            toast("حدد شريحة $title من إعدادات الشرائح أولاً")
+            showPage("settings")
+            return
+        }
+        if (!checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)) {
+            pendingCall = { startBalanceQuery(operatorKey, title, code, simId) }
+            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_CALL_PHONE)
+            return
+        }
+        toast("جارٍ إرسال طلب الاستعلام إلى $title…")
+        balanceQueryExecutor.execute {
+            val response = runCatching { UssdApi26.query(this, subscriptionId, code) }
+            runOnUiThread {
+                response.onSuccess { text ->
+                    val checkedAt = System.currentTimeMillis()
+                    val amount = parseBalanceAmount(text)
+                    val saved = storage.saveBalanceSnapshot(
+                        BalanceSnapshot(operatorKey, text, amount, checkedAt,
+                            if (amount == null) "وصل رد الشركة، لكن لم يُعثر على قيمة رقمية واضحة" else "")
+                    )
+                    if (amount != null) {
+                        storage.appendBalanceCheck(
+                            BalanceCheckRecord(checkedAt, operatorKey, amount, checkedAt, "manual", text)
+                        )
+                    }
+                    if (!saved) toast("وصل رد الشركة لكن تعذر حفظ القراءة")
+                    val message = buildString {
+                        append(text)
+                        if (amount != null) append("\\n\\nالرصيد المستخرج: ${formatPlainNumber(amount)}")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("نتيجة استعلام $title")
+                        .setMessage(message)
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                    if (currentPage == "balances") showPage("balances", remember = false)
+                }.onFailure { error ->
+                    AlertDialog.Builder(this)
+                        .setTitle("تعذر استعلام $title")
+                        .setMessage(error.message ?: "لم يصل رد من الشبكة. تحقق من الشريحة والتغطية ثم أعد المحاولة.")
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+
+    private fun renderBackupRestore() {
+        pageBody.addView(text("نسخة احتياطية وحماية بيانات شرف", 21f, C_TEXT, true), matchWrap())
+        pageBody.addView(text(
+            "احفظ ملفاً مشفراً خارج التطبيق حتى تستطيع استعادة بياناتك عند حذف شرف أو تغيير الهاتف. يشمل الملف إعدادات MTN وسيريتل والرموز السرية، جهات الاتصال المحفوظة، سجل التحويلات، الأرصدة، الفئات وتنبيهات الرصيد.",
+            14f, C_MUTED, false
+        ), matchWrap())
+        pageBody.addView(button("حفظ نسخة احتياطية مشفّرة") {
+            promptBackupPassword()
+        }, matchWrap())
+        pageBody.addView(button("استعادة المعلومات من نسخة محفوظة") {
+            selectBackupFile()
+        }, matchWrap())
+        pageBody.addView(separator())
+        pageBody.addView(text(
+            "مهم: اختر كلمة مرور لا تنساها. لا يمكن فتح ملف النسخة بدونها. احفظ الملف في بطاقة ذاكرة أو على الكمبيوتر أو في مساحة سحابية، ولا تترك النسخة الوحيدة داخل الهاتف.",
+            13f, C_BLUE, false
+        ), matchWrap())
+        pageBody.addView(text(
+            "قبل حذف التطبيق، أنشئ نسخة احتياطية وتأكد من ظهور الملف في المكان الذي اخترته. بعد إعادة التثبيت افتح هذا القسم واختر الاستعادة.",
+            13f, C_MUTED, false
+        ), matchWrap())
+    }
+
+    private fun promptBackupPassword() {
+        val password = EditText(this).apply {
+            hint = "كلمة مرور النسخة (8 أحرف على الأقل)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+        }
+        val confirm = EditText(this).apply {
+            hint = "أعد كتابة كلمة المرور"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(password, matchWrap())
+            addView(confirm, matchWrap())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("حماية النسخة الاحتياطية")
+            .setMessage("ستُشفّر بيانات الدخول والرموز السرية بهذه الكلمة. احتفظ بها في مكان آمن.")
+            .setView(content)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("إنشاء النسخة") { _, _ ->
+                val first = password.text.toString()
+                val second = confirm.text.toString()
+                if (first.length < 8) {
+                    toast("كلمة المرور يجب أن تتكون من 8 أحرف على الأقل")
+                } else if (first != second) {
+                    toast("كلمتا المرور غير متطابقتين")
+                } else {
+                    createEncryptedBackup(first)
+                }
+            }.show()
+    }
+
+    private fun createEncryptedBackup(password: String) {
+        toast("جارٍ تجهيز النسخة الاحتياطية المشفرة…")
+        Thread {
+            val result = runCatching {
+                BackupCrypto.encrypt(storage.exportBackupPayload(), password)
+            }
+            runOnUiThread {
+                result.onSuccess { encrypted ->
+                    pendingBackupFileContent = encrypted
+                    saveBackupFile()
+                }.onFailure { error ->
+                    toast("تعذر إنشاء النسخة الاحتياطية: ${error.message ?: "خطأ"}")
+                }
+            }
+        }.start()
+    }
+
+    private fun saveBackupFile() {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        val fileName = "Sharaf-Backup-$stamp.json"
+        if (Build.VERSION.SDK_INT >= 19) {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, fileName)
+            }
+            runCatching { startActivityForResult(intent, REQ_CREATE_BACKUP) }
+                .onFailure { toast("تعذر فتح نافذة حفظ النسخة: ${it.message ?: "خطأ"}") }
+        } else {
+            runCatching {
+                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                check(downloads.exists() || downloads.mkdirs()) { "تعذر إنشاء مجلد التنزيلات" }
+                val file = java.io.File(downloads, fileName)
+                file.writeText(pendingBackupFileContent, Charsets.UTF_8)
+                pendingBackupFileContent = ""
+                toast("تم حفظ النسخة الاحتياطية في مجلد التنزيلات")
+            }.onFailure { toast("تعذر حفظ النسخة: ${it.message ?: "خطأ"}") }
+        }
+    }
+
+    private fun selectBackupFile() {
+        val intent = if (Build.VERSION.SDK_INT >= 19) {
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+        } else {
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "application/json"
+            }
+        }
+        runCatching { startActivityForResult(intent, REQ_RESTORE_BACKUP) }
+            .onFailure { toast("تعذر فتح مستعرض الملفات: ${it.message ?: "خطأ"}") }
+    }
+
+    private fun promptRestorePassword(uri: Uri) {
+        val password = EditText(this).apply {
+            hint = "كلمة مرور النسخة الاحتياطية"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(password, matchWrap())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("استعادة نسخة شرف")
+            .setMessage("أدخل كلمة المرور التي استخدمتها عند إنشاء هذه النسخة.")
+            .setView(content)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("استعادة") { _, _ ->
+                val pass = password.text.toString()
+                if (pass.length < 8) toast("أدخل كلمة المرور الصحيحة")
+                else restoreEncryptedBackup(uri, pass)
+            }.show()
+    }
+
+    private fun restoreEncryptedBackup(uri: Uri, password: String) {
+        toast("جارٍ فك تشفير النسخة والتحقق منها…")
+        Thread {
+            val result = runCatching {
+                val encrypted = contentResolver.openInputStream(uri)?.use {
+                    it.bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
+                } ?: error("تعذر قراءة ملف النسخة")
+                val payload = BackupCrypto.decrypt(encrypted, password)
+                check(storage.restoreBackupPayload(payload)) {
+                    "تعذر حفظ بعض البيانات؛ لم تكتمل الاستعادة"
+                }
+                true
+            }
+            runOnUiThread {
+                result.onSuccess {
+                    settings = storage.loadSettings()
+                    catalogJson = storage.loadCatalogJson()
+                    operators = validateCatalog(catalogJson)
+                    records = storage.loadRecords()
+                    customers = storage.loadCustomers()
+                    scheduleBalanceRefresh()
+                    showPage("transfer", remember = false)
+                    toast("تمت استعادة إعداداتك وجهات الاتصال والسجل والأرصدة بنجاح")
+                }.onFailure { error ->
+                    toast("تعذرت الاستعادة: ${error.message ?: "تحقق من كلمة المرور وسلامة الملف"}")
+                }
+            }
+        }.start()
+    }
+
     private fun renderBalances() {
         BalanceNotificationHelper.prepare(this)
         pageBody.addView(text("أرصدة الشرائح والمحاسبة", 20f, C_TEXT, true))
@@ -1821,13 +2084,12 @@ class MainActivity : Activity() {
                 }
             }, matchWrap())
 
-            card.addView(button("فتح كود الاستعلام يدوياً") {
+            card.addView(button("استعلام الرصيد وعرض الرد") {
                 val code = balanceCodeInput.text.toString().trim()
                 if (code.isBlank()) {
                     toast("أدخل كود الاستعلام واحفظه أولاً")
                 } else {
-                    runCatching { executeUssdCall(this, code, savedSimId, directCallAllowed = false) }
-                        .onFailure { toast(it.message ?: "تعذر فتح شاشة الاتصال") }
+                    startBalanceQuery(key, title, code, savedSimId)
                 }
             }, matchWrap())
 
@@ -2196,6 +2458,37 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun queryDeviceContacts(query: String, limit: Int): List<Pair<String, String>> {
+        val results = linkedMapOf<String, String>()
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI.buildUpon().appendPath(Uri.encode(query)).build()
+        val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+        contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext() && results.size < limit) {
+                val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
+                val number = if (numberIndex >= 0) cleanSyrianPhone(cursor.getString(numberIndex).orEmpty()) else ""
+                if (name.isNotBlank() && isValidSyrianMobile(number) && number.contains(query) && !results.containsKey(number)) results[number] = name
+            }
+        }
+        return results.map { it.key to it.value }
+    }
+
+    private fun fillTransferFromPickedContact(data: Intent?) {
+        val uri = data?.data ?: return
+        runCatching {
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+            contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                check(cursor.moveToFirst()) { "لم يتم العثور على رقم الهاتف" }
+                val name = cursor.getString(0).orEmpty()
+                val phone = cleanSyrianPhone(cursor.getString(1).orEmpty())
+                check(isValidSyrianMobile(phone)) { "رقم الهاتف المحدد ليس رقماً سورياً صالحاً" }
+                pendingTransferPhone = phone
+                contactNameByPhone[phone] = name
+            } ?: error("تعذر قراءة جهة الاتصال")
+        }.onSuccess { showPage("transfer", remember = false); toast("تم اختيار جهة الاتصال") }
+            .onFailure { toast(it.message ?: "تعذر اختيار جهة الاتصال") }
+    }
     private fun savePickedContact(data: Intent?) {
         val uri = data?.data ?: return
         runCatching {
@@ -3074,7 +3367,25 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_PICK_CONTACT && resultCode == RESULT_OK) {
+        if (requestCode == REQ_CREATE_BACKUP && resultCode == RESULT_OK && data?.data != null) {
+            val uri = data.data!!
+            val content = pendingBackupFileContent
+            pendingBackupFileContent = ""
+            Thread {
+                val saved = runCatching {
+                    contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)); it.flush() }
+                        ?: error("تعذر فتح الملف للكتابة")
+                }
+                runOnUiThread {
+                    saved.onSuccess { toast("تم حفظ النسخة الاحتياطية المشفرة. احتفظ بالملف وكلمة المرور خارج الهاتف.") }
+                        .onFailure { toast("تعذر كتابة النسخة الاحتياطية: ${it.message ?: "خطأ"}") }
+                }
+            }.start()
+        } else if (requestCode == REQ_RESTORE_BACKUP && resultCode == RESULT_OK && data?.data != null) {
+            promptRestorePassword(data.data!!)
+        } else if (requestCode == REQ_PICK_TRANSFER_CONTACT && resultCode == RESULT_OK) {
+            fillTransferFromPickedContact(data)
+        } else if (requestCode == REQ_PICK_CONTACT && resultCode == RESULT_OK) {
             savePickedContact(data)
         } else if (requestCode == REQ_CREATE_CSV && resultCode == RESULT_OK && data?.data != null) {
             runCatching {
@@ -3094,6 +3405,11 @@ class MainActivity : Activity() {
                 toast("لم تمنح إذن الاتصال المباشر؛ سيتم فتح شاشة الاتصال كبديل")
                 action?.invoke()
             }
+        } else if (requestCode == REQ_READ_CONTACTS) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                showPage("transfer", remember = false)
+                toast("تم تفعيل البحث في سجل الأسماء")
+            } else toast("البحث التلقائي يحتاج إذن قراءة جهات الاتصال")
         } else if (requestCode == REQ_READ_PHONE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 availableSims = getAvailableSims(this)
