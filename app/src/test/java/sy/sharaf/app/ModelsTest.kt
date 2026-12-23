@@ -177,6 +177,35 @@ class ModelsTest {
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
+    @Test fun findsCustomersByAnyThreeConsecutivePhoneDigits() {
+        val customers = listOf(
+            Customer("أحمد", "0931234567"),
+            Customer("محمد", "0949871234"),
+            Customer("ليلى", "0995550000")
+        )
+        assertEquals(
+            listOf("أحمد", "محمد"),
+            findCustomersByPhoneDigits(customers, "123").map { it.name }
+        )
+        assertEquals(
+            listOf("أحمد", "محمد"),
+            findCustomersByPhoneDigits(customers, "١٢٣").map { it.name }
+        )
+        assertEquals(emptyList<Customer>(), findCustomersByPhoneDigits(customers, "12"))
+    }
+
+    @Test fun partialPhoneLookupHonorsSuggestionLimitAndIgnoresFormatting() {
+        val customers = listOf(
+            Customer("أحمد", "+963 94 123 4567"),
+            Customer("محمود", "0931239999"),
+            Customer("رنا", "0991238888")
+        )
+        assertEquals(
+            listOf("أحمد", "محمود"),
+            findCustomersByPhoneDigits(customers, "123", limit = 2).map { it.name }
+        )
+    }
+
     @Test fun directDenominationLookupMatchesTypedArabicAndWesternNumbers() {
         val operator = OperatorData(
             OperatorType.MTN, "MTN", listOf("094"), "USD",
