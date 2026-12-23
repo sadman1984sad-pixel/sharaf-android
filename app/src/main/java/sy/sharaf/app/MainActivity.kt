@@ -602,10 +602,25 @@ class MainActivity : Activity() {
     private fun renderTransfer() {
         pageBody.addView(text("التحويل السريع", 20f, C_TEXT, true))
         pageBody.addView(label("رقم الهاتف"))
-        val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
+        val phoneSuggestionAdapter = ArrayAdapter<String>(
+            this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
+        )
+        val visiblePhoneSuggestionNumbers = mutableListOf<String>()
+        val phoneInput = AutoCompleteTextView(this).apply {
+            hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+            textSize = 22f
+            inputType = InputType.TYPE_CLASS_PHONE
             setTextDirectionCompat(this, false)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
             keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹+")
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            minHeight = dp(64)
+            background = rounded(C_PANEL, 10)
+            threshold = 3
+            setAdapter(phoneSuggestionAdapter)
+            setDropDownBackgroundDrawable(rounded(C_PANEL, 8))
             if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
         }
         pendingTransferPhone = ""
@@ -1006,6 +1021,32 @@ class MainActivity : Activity() {
         // Build the phone lookup once per screen instead of scanning the full customer list
         // on every digit typed into the recipient field.
         val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
+        var applyingPhoneSuggestion = false
+
+        fun refreshPhoneSuggestions(rawPhone: String) {
+            if (applyingPhoneSuggestion) return
+            val query = normalizeDigits(rawPhone).filter { it.isDigit() }
+            phoneSuggestionAdapter.clear()
+            visiblePhoneSuggestionNumbers.clear()
+            if (query.length < 3) {
+                phoneInput.dismissDropDown()
+                return
+            }
+            val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
+            matches.forEach { customer ->
+                visiblePhoneSuggestionNumbers.add(cleanSyrianPhone(customer.phone))
+                phoneSuggestionAdapter.add("$" + query + "  •  " + customer.name + "  •  " + customer.phone)
+            }
+            phoneSuggestionAdapter.notifyDataSetChanged()
+            if (matches.isNotEmpty() && phoneInput.hasFocus()) {
+                phoneInput.post {
+                    if (!applyingPhoneSuggestion && phoneInput.hasFocus()) phoneInput.showDropDown()
+                }
+            } else {
+                phoneInput.dismissDropDown()
+            }
+        }
+
         fun refreshCustomerMatch(rawPhone: String) {
             val phone = cleanSyrianPhone(rawPhone)
             val customer = if (phone.isBlank()) null else customerByPhone[phone]
@@ -1033,10 +1074,26 @@ class MainActivity : Activity() {
             }
         }
 
+        phoneInput.setOnItemClickListener { _, _, position, _ ->
+            val selectedPhone = visiblePhoneSuggestionNumbers.getOrNull(position)
+            if (!selectedPhone.isNullOrBlank()) {
+                applyingPhoneSuggestion = true
+                phoneInput.setText(selectedPhone, false)
+                phoneInput.setSelection(phoneInput.text.length)
+                phoneInput.dismissDropDown()
+                applyingPhoneSuggestion = false
+                refreshCustomerMatch(selectedPhone)
+                refreshPreview()
+                scheduleBundlePlansRefresh()
+            }
+        }
+
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val phone = cleanSyrianPhone(s.toString())
+                val rawPhone = s?.toString().orEmpty()
+                refreshPhoneSuggestions(rawPhone)
+                val phone = cleanSyrianPhone(rawPhone)
                 val found = detectOperator(phone, operators)
                 if (found != null) {
                     val idx = opEntries.indexOfFirst { it.type == found }
