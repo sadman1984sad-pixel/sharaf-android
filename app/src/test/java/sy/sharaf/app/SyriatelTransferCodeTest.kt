@@ -29,16 +29,14 @@ class SyriatelTransferCodeTest {
         assertEquals("*150*4*123*456*7890*7890#", code)
     }
 
-    @Test fun configuredSyriatelPlaceholdersAreSubstitutedIndividually() {
+    @Test fun transferTemplateUsesCustomerPhoneTwiceAndAmountOnce() {
         val code = buildUssdCode(
-            "*150*1*{C}*1*{AMOUNT}*{D}*{D}*1#",
+            "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#",
             "0991234567",
             Denomination(100.0, 105.0),
             pin = "",
-            serviceC = "4321",
-            serviceD = "DISTRIBUTOR_SLOT",
-            serviceE = "IGNORED_FOR_TRANSFER"
+            serviceC = "4321"
         )
-        assertEquals("*150*1*4321*1*100*DISTRIBUTOR_SLOT*DISTRIBUTOR_SLOT*1#", code)
+        assertEquals("*150*1*4321*1*100*0991234567*0991234567#", code)
     }
 }
