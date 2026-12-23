@@ -104,6 +104,7 @@ class MainActivity : Activity() {
     private var pendingCsv = ""
     // Expensive split-plan searches run away from Android's main/UI thread.
     private val bundlePlannerExecutor = Executors.newSingleThreadExecutor()
+    private val balanceQueryExecutor = Executors.newSingleThreadExecutor()
     private val bundlePlanHandler = Handler(Looper.getMainLooper())
     private var bundlePlanGeneration = 0L
     private var bundlePlanFuture: Future<*>? = null
@@ -624,8 +625,7 @@ class MainActivity : Activity() {
                     toast("احفظ كود استعلام $title أولاً في قسم أرصدة الشرائح")
                     showPage("balances")
                 } else {
-                    runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
-                        .onFailure { toast(it.message ?: "تعذر فتح كود استعلام $title") }
+                    startBalanceQuery(key, title, code, simId)
                 }
             }.apply {
                 textSize = 15f
@@ -648,7 +648,7 @@ class MainActivity : Activity() {
         )
         pageBody.addView(carrierBalanceRow, matchWrap())
         pageBody.addView(text(
-            "يعرض كل زر آخر رصيد محفوظ، ويفتح كود الاستعلام المحدد في إعدادات شريحته. بعد رد الشركة أدخل القراءة في قسم أرصدة الشرائح.",
+            "ينفذ كل زر كود USSD المحفوظ للشريحة المحددة ويعرض رد الشركة داخل شرف تلقائياً على Android 8.0 فأحدث. على الإصدارات الأقدم يفتح شاشة الاتصال كحل متوافق.",
             12f, C_MUTED, false
         ), matchWrap())
 
@@ -1755,6 +1755,67 @@ class MainActivity : Activity() {
         showPage("history")
     }
 
+    /**
+     * Runs a saved carrier balance USSD query and shows the network response in-app.
+     * Android 8+ exposes the USSD callback API; older Android versions fall back to
+     * the dialer because they cannot return the carrier response to third-party apps.
+     */
+    private fun startBalanceQuery(operatorKey: String, title: String, code: String, simId: String) {
+        if (Build.VERSION.SDK_INT < 26) {
+            runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
+                .onSuccess { toast("هذا الإصدار لا يعيد رد USSD إلى التطبيقات؛ أكمل الاستعلام من شاشة الاتصال") }
+                .onFailure { toast(it.message ?: "تعذر فتح كود الاستعلام") }
+            return
+        }
+        val subscriptionId = subscriptionIdFromSimId(simId)
+        if (subscriptionId < 0) {
+            toast("حدد شريحة $title من إعدادات الشرائح أولاً")
+            showPage("settings")
+            return
+        }
+        if (!checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)) {
+            pendingCall = { startBalanceQuery(operatorKey, title, code, simId) }
+            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_CALL_PHONE)
+            return
+        }
+        toast("جارٍ إرسال طلب الاستعلام إلى $title…")
+        balanceQueryExecutor.execute {
+            val response = runCatching { UssdApi26.query(this, subscriptionId, code) }
+            runOnUiThread {
+                response.onSuccess { text ->
+                    val checkedAt = System.currentTimeMillis()
+                    val amount = parseBalanceAmount(text)
+                    val saved = storage.saveBalanceSnapshot(
+                        BalanceSnapshot(operatorKey, text, amount, checkedAt,
+                            if (amount == null) "وصل رد الشركة، لكن لم يُعثر على قيمة رقمية واضحة" else "")
+                    )
+                    if (amount != null) {
+                        storage.appendBalanceCheck(
+                            BalanceCheckRecord(checkedAt, operatorKey, amount, checkedAt, "manual", text)
+                        )
+                    }
+                    if (!saved) toast("وصل رد الشركة لكن تعذر حفظ القراءة")
+                    val message = buildString {
+                        append(text)
+                        if (amount != null) append("\\n\\nالرصيد المستخرج: ${formatPlainNumber(amount)}")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("نتيجة استعلام $title")
+                        .setMessage(message)
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                    if (currentPage == "balances") showPage("balances", remember = false)
+                }.onFailure { error ->
+                    AlertDialog.Builder(this)
+                        .setTitle("تعذر استعلام $title")
+                        .setMessage(error.message ?: "لم يصل رد من الشبكة. تحقق من الشريحة والتغطية ثم أعد المحاولة.")
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                }
+            }
+        }
+    }
+
     private fun renderBalances() {
         BalanceNotificationHelper.prepare(this)
         pageBody.addView(text("أرصدة الشرائح والمحاسبة", 20f, C_TEXT, true))
@@ -1823,13 +1884,12 @@ class MainActivity : Activity() {
                 }
             }, matchWrap())
 
-            card.addView(button("فتح كود الاستعلام يدوياً") {
+            card.addView(button("استعلام الرصيد وعرض الرد") {
                 val code = balanceCodeInput.text.toString().trim()
                 if (code.isBlank()) {
                     toast("أدخل كود الاستعلام واحفظه أولاً")
                 } else {
-                    runCatching { executeUssdCall(this, code, savedSimId, directCallAllowed = false) }
-                        .onFailure { toast(it.message ?: "تعذر فتح شاشة الاتصال") }
+                    startBalanceQuery(key, title, code, savedSimId)
                 }
             }, matchWrap())
 
