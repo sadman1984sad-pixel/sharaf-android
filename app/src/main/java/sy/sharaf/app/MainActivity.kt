@@ -583,6 +583,11 @@ class MainActivity : Activity() {
         }
         pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
         pageBody.addView(bundleTargetInput, matchWrap())
+        val notesInput = edit("ملاحظة اختيارية للتحويل", false,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
+            minLines = 1
+            maxLines = 3
+        }
         val bundlePlansPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -718,11 +723,6 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         pageBody.addView(label("ملاحظات"))
-        val notesInput = edit("ملاحظة اختيارية للتحويل", false,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
-            minLines = 1
-            maxLines = 3
-        }
         pageBody.addView(notesInput, matchWrap())
         val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
