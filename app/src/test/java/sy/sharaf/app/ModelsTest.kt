@@ -34,11 +34,26 @@ class ModelsTest {
         assertEquals(105.0, result.third, 0.0001)
     }
 
-    @Test fun fixedProfitIsAppliedToBaseCost() {
-        val settings = AppSettings(profitType = "FIXED", profitValue = 7.0, roundingStep = 0)
-        val result = computePrice(syriatel, Denomination(100.0, 100.0), settings)
-        assertEquals(7.0, result.second, 0.0001)
-        assertEquals(107.0, result.third, 0.0001)
+    @Test fun carrierSpecificSellerPercentagesAreAppliedIndependently() {
+        val mtn = OperatorData(OperatorType.MTN, "MTN", listOf("094"), "USD", listOf(Denomination(100.0, 1.0)))
+        val settings = AppSettings(
+            usdRate = 100.0,
+            mtnProfitPercent = 12.0,
+            syriatelProfitPercent = 3.0,
+            roundingStep = 0
+        )
+        val mtnPrice = computePrice(mtn, Denomination(100.0, 1.0), settings)
+        val syriatelPrice = computePrice(syriatel, Denomination(100.0, 100.0), settings)
+        assertEquals(12.0, mtnPrice.second, 0.0001)
+        assertEquals(112.0, mtnPrice.third, 0.0001)
+        assertEquals(3.0, syriatelPrice.second, 0.0001)
+        assertEquals(103.0, syriatelPrice.third, 0.0001)
+    }
+
+    @Test fun legacyGlobalPercentageSeedsBothCarrierMargins() {
+        val settings = AppSettings(profitType = "PERCENT", profitValue = 8.0)
+        assertEquals(8.0, settings.profitPercentFor("mtn"), 0.0001)
+        assertEquals(8.0, settings.profitPercentFor("syriatel"), 0.0001)
     }
 
     @Test fun refusesMtnPriceWithoutUserSuppliedExchangeRate() {
@@ -61,6 +76,31 @@ class ModelsTest {
         )
         assertEquals(74.03, options.first().totalUnits, 0.001)
         assert(options.first().denominations.size in 1..3)
+    }
+
+    @Test fun literalUssdCredentialsAreReplacedWithSecurePlaceholders() {
+        val result = sanitizeUssdTemplateSecrets(
+            "*150*1234*5678*{PHONE}#",
+            pin = "1234",
+            binCode = "5678",
+            distributorCode = "",
+            distributorPassword = ""
+        )
+        assertEquals("*150*{PIN}*{BIN}*{PHONE}#", result.template)
+        assertEquals(listOf("{PIN}", "{BIN}"), result.replacedPlaceholders)
+        assertEquals(false, result.ambiguous)
+    }
+
+    @Test fun identicalSecretValuesAreRejectedAsAmbiguous() {
+        val result = sanitizeUssdTemplateSecrets(
+            "*150*1234*{PHONE}#",
+            pin = "1234",
+            binCode = "1234",
+            distributorCode = "",
+            distributorPassword = ""
+        )
+        assertEquals(true, result.ambiguous)
+        assertEquals("*150*1234*{PHONE}#", result.template)
     }
 
     @Test fun ussdTemplateCanUseDistributorCredentialsAndBin() {
@@ -129,6 +169,22 @@ class ModelsTest {
         assertEquals(0.80, mtn.denominations.first { it.units == 10.0 }.price, 0.0001)
         assertEquals(0.90, mtn.denominations.first { it.units == 11.0 }.price, 0.0001)
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
+    }
+
+    @Test fun customerDirectoryNormalizesAndDeduplicatesByPhone() {
+        val customers = addOrUpdateCustomer(
+            addOrUpdateCustomer(emptyList(), "أحمد", "٠٩٤١٢٣٤٥٦٧"),
+            "أحمد محمد", "+963 94 123 4567"
+        )
+        assertEquals(1, customers.size)
+        assertEquals("أحمد محمد", customers.single().name)
+        assertEquals("0941234567", customers.single().phone)
+        assertEquals(customers, deserializeCustomers(serializeCustomers(customers)))
+    }
+
+    @Test fun balanceParserReadsArabicAndWesternDigits() {
+        assertEquals(1250.5, parseBalanceAmount("رصيدك الحالي: ١٢٥٠٫٥ ليرة")!!, 0.0001)
+        assertEquals(52.75, parseBalanceAmount("Balance: 52.75 SYP")!!, 0.0001)
     }
 
     @Test fun csvEscapingDoublesQuotes() {

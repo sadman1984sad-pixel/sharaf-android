@@ -40,6 +40,7 @@ class LocalStorage(context: Context) {
                     "serviceC" -> current.copy(serviceC = allSecrets[secretKey].orEmpty())
                     "serviceD" -> current.copy(serviceD = allSecrets[secretKey].orEmpty())
                     "serviceE" -> current.copy(serviceE = allSecrets[secretKey].orEmpty())
+                    "balanceQueryCode" -> current.copy(balanceQueryCode = allSecrets[secretKey].orEmpty())
                     else -> current
                 }
             }
@@ -49,6 +50,11 @@ class LocalStorage(context: Context) {
             listOf(legacy.pin, legacy.binCode, legacy.distributorCode, legacy.distributorPassword).any { it.isNotBlank() }) {
             mapOf("mtn" to legacy, "syriatel" to legacy)
         } else storedByOperator
+
+        val legacyProfitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT"
+        val legacyProfitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0
+        val migratedProfitPercent = if (legacyProfitType == "PERCENT") legacyProfitValue else 5.0
 
         return AppSettings(
             syriatelTemplate = prefs.getString("syriatel_tpl", "") ?: "",
@@ -60,11 +66,17 @@ class LocalStorage(context: Context) {
             distributorPassword = "",
             operatorCredentials = migrated,
             usdRate = prefs.getString("usd_rate", "0")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
-            profitType = prefs.getString("profit_type", "PERCENT") ?: "PERCENT",
-            profitValue = prefs.getString("profit_value", "5")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 5.0,
+            profitType = "PERCENT",
+            profitValue = migratedProfitPercent,
+            mtnProfitPercent = prefs.getString("mtn_profit_percent", null)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it in 0.0..1000.0 } ?: migratedProfitPercent,
+            syriatelProfitPercent = prefs.getString("syriatel_profit_percent", null)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it in 0.0..1000.0 } ?: migratedProfitPercent,
             roundingStep = prefs.getInt("rounding_step", 1).coerceIn(0, 100000),
             syriatelSimId = prefs.getString("syriatel_sim_id", "") ?: "",
-            mtnSimId = prefs.getString("mtn_sim_id", "") ?: ""
+            mtnSimId = prefs.getString("mtn_sim_id", "") ?: "",
+            balanceRefreshMinutes = prefs.getInt("balance_refresh_minutes", 60).coerceIn(15, 1440),
+            balanceAutoRefreshEnabled = prefs.getBoolean("balance_auto_refresh_enabled", false)
         )
     }
 
@@ -79,11 +91,15 @@ class LocalStorage(context: Context) {
             .putString("syriatel_tpl", s.syriatelTemplate)
             .putString("mtn_tpl", s.mtnTemplate)
             .putString("usd_rate", s.usdRate.toString())
-            .putString("profit_type", s.profitType)
-            .putString("profit_value", s.profitValue.toString())
+            .putString("profit_type", "PERCENT")
+            .putString("profit_value", s.mtnProfitPercent.toString())
+            .putString("mtn_profit_percent", s.mtnProfitPercent.toString())
+            .putString("syriatel_profit_percent", s.syriatelProfitPercent.toString())
             .putInt("rounding_step", s.roundingStep)
             .putString("syriatel_sim_id", s.syriatelSimId)
             .putString("mtn_sim_id", s.mtnSimId)
+            .putInt("balance_refresh_minutes", s.balanceRefreshMinutes.coerceIn(15, 1440))
+            .putBoolean("balance_auto_refresh_enabled", s.balanceAutoRefreshEnabled)
             .commit()
         val secrets = linkedMapOf(
             "pin" to s.pin,
@@ -101,6 +117,7 @@ class LocalStorage(context: Context) {
             secrets["operator.$safeKey.serviceC"] = credentials.serviceC
             secrets["operator.$safeKey.serviceD"] = credentials.serviceD
             secrets["operator.$safeKey.serviceE"] = credentials.serviceE
+            secrets["operator.$safeKey.balanceQueryCode"] = credentials.balanceQueryCode
         }
         val secretSaved = secureSecrets.write(secrets)
         return generalSaved && secretSaved
@@ -118,7 +135,33 @@ class LocalStorage(context: Context) {
     fun saveCatalogLastUpdate(timestamp: Long) { prefs.edit().putLong("catalog_last_update", timestamp).commit() }
     fun loadRecords(): List<TransferRecord> = deserializeRecords(prefs.getString("transfer_records", "") ?: "")
     fun saveRecords(records: List<TransferRecord>) {
-        prefs.edit().putString("transfer_records", serializeRecords(records)).apply()
+        prefs.edit().putString("transfer_records", serializeRecords(records)).commit()
+    }
+
+    fun loadCustomers(): List<Customer> = deserializeCustomers(prefs.getString("customers_json", "[]") ?: "[]")
+    fun saveCustomers(customers: List<Customer>): Boolean {
+        val json = serializeCustomers(customers)
+        val saved = prefs.edit().putString("customers_json", json).commit()
+        return saved && loadCustomers() == deserializeCustomers(json)
+    }
+
+    fun loadBalanceSnapshot(operatorKey: String): BalanceSnapshot {
+        return BalanceSnapshot(
+            operatorKey = operatorKey,
+            responseText = prefs.getString("balance.$operatorKey.response", "") ?: "",
+            amount = prefs.getString("balance.$operatorKey.amount", "")?.toDoubleOrNull(),
+            updatedAt = prefs.getLong("balance.$operatorKey.updated_at", 0L),
+            error = prefs.getString("balance.$operatorKey.error", "") ?: ""
+        )
+    }
+
+    fun saveBalanceSnapshot(snapshot: BalanceSnapshot): Boolean {
+        return prefs.edit()
+            .putString("balance.${snapshot.operatorKey}.response", snapshot.responseText)
+            .putString("balance.${snapshot.operatorKey}.amount", snapshot.amount?.toString() ?: "")
+            .putLong("balance.${snapshot.operatorKey}.updated_at", snapshot.updatedAt)
+            .putString("balance.${snapshot.operatorKey}.error", snapshot.error)
+            .commit()
     }
 }
 
@@ -142,14 +185,20 @@ private class SecureSecretStorage(
     private val macSize = 32
 
     fun read(): Map<String, String> {
+        // Once the user has explicitly selected the encrypted app-private fallback,
+        // prefer that store so a stale/unreadable Keystore blob cannot shadow new values.
+        if (prefs.getBoolean(legacyConsentKey, false)) {
+            val fallback = readLegacy()
+            if (fallback.isNotEmpty()) return fallback
+        }
         val blob = prefs.getString(prefKey, null)
         if (Build.VERSION.SDK_INT < 18 || blob == null) return readLegacy()
         return runCatching {
             val plain = invokeApi18("decrypt", Base64.decode(blob, Base64.NO_WRAP)) as ByteArray
             decodeSecrets(plain)
         }.getOrElse {
-            // Keep the encrypted blob for diagnosis/recovery instead of deleting it on a transient Keystore error.
-            emptyMap()
+            // Preserve the Keystore blob for recovery, but still try the consented fallback.
+            readLegacy()
         }
     }
 
@@ -160,10 +209,11 @@ private class SecureSecretStorage(
             return removed
         }
 
-        if (Build.VERSION.SDK_INT < 18) {
-            if (!prefs.getBoolean(legacyConsentKey, false)) return false
-            return writeLegacy(secrets)
-        }
+        // If the user explicitly accepted the app-private encrypted fallback, use it on
+        // every Android version. This also provides recovery on devices whose Keystore
+        // implementation is unavailable or broken.
+        if (prefs.getBoolean(legacyConsentKey, false)) return writeLegacy(secrets)
+        if (Build.VERSION.SDK_INT < 18) return false
 
         return runCatching {
             val json = org.json.JSONObject().apply { secrets.forEach { (key, value) -> put(key, value) } }.toString()
@@ -229,9 +279,11 @@ private class SecureSecretStorage(
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(hmacKey, "HmacSHA256"))
         val tag = mac.doFinal(authenticated)
-        prefs.edit()
+        val saved = prefs.edit()
             .putString(legacyPrefKey, Base64.encodeToString(authenticated + tag, Base64.NO_WRAP))
+            .remove(prefKey)
             .commit()
+        saved
     }.getOrDefault(false)
 
     private fun decodeSecrets(plain: ByteArray): Map<String, String> {

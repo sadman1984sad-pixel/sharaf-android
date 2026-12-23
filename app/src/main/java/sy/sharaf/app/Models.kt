@@ -49,7 +49,8 @@ data class OperatorCredentials(
     val serviceB: String = "",
     val serviceC: String = "",
     val serviceD: String = "",
-    val serviceE: String = ""
+    val serviceE: String = "",
+    val balanceQueryCode: String = ""
 )
 
 data class AppSettings(
@@ -63,11 +64,17 @@ data class AppSettings(
     val operatorCredentials: Map<String, OperatorCredentials> = emptyMap(),
     // Zero means the user has not supplied a verified exchange rate yet.
     val usdRate: Double = 0.0,
+    // Legacy shared fields are retained for safe migration from older builds.
     val profitType: String = "PERCENT",
     val profitValue: Double = 5.0,
+    // New carrier-specific seller margins. Defaults inherit the old percentage setting.
+    val mtnProfitPercent: Double = if (profitType == "PERCENT") profitValue else 5.0,
+    val syriatelProfitPercent: Double = if (profitType == "PERCENT") profitValue else 5.0,
     val roundingStep: Int = 1,
     val syriatelSimId: String = "",
-    val mtnSimId: String = ""
+    val mtnSimId: String = "",
+    val balanceRefreshMinutes: Int = 60,
+    val balanceAutoRefreshEnabled: Boolean = false
 )
 
 fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
@@ -76,6 +83,71 @@ fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
     } else {
         OperatorCredentials()
     }
+
+fun AppSettings.profitPercentFor(operatorKey: String): Double = when (operatorKey) {
+    OperatorType.SYRIATEL.key -> syriatelProfitPercent
+    else -> mtnProfitPercent
+}
+
+data class Customer(val name: String, val phone: String) {
+    val id: String get() = phone
+}
+
+data class BalanceSnapshot(
+    val operatorKey: String,
+    val responseText: String = "",
+    val amount: Double? = null,
+    val updatedAt: Long = 0L,
+    val error: String = ""
+)
+
+fun normalizeDigits(value: String): String = value.map { ch ->
+    when (ch) {
+        in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
+        in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
+        else -> ch
+    }
+}.joinToString("")
+
+fun parseBalanceAmount(response: String): Double? {
+    val normalized = normalizeDigits(response).replace('٫', '.').replace('،', ',')
+    val balanceLabel = Regex("(?i)(?:رصيد(?:ك)?(?:\\s+الحالي)?|balance|credit)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
+    val candidate = balanceLabel.find(normalized)?.groupValues?.getOrNull(1)
+        ?: Regex("(?<![0-9])([0-9]+(?:[.,][0-9]+)?)(?![0-9])").find(normalized)?.groupValues?.getOrNull(1)
+    return candidate?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+}
+
+fun serializeCustomers(customers: List<Customer>): String {
+    val unique = customers.mapNotNull { customer ->
+        val name = customer.name.trim()
+        val phone = cleanSyrianPhone(customer.phone)
+        if (name.isBlank() || !isValidSyrianMobile(phone)) null else Customer(name, phone)
+    }.distinctBy { it.phone }.sortedBy { it.name.lowercase(Locale.ROOT) }
+    val array = JSONArray()
+    unique.forEach { customer ->
+        array.put(JSONObject().put("name", customer.name).put("phone", customer.phone))
+    }
+    return array.toString()
+}
+
+fun deserializeCustomers(json: String): List<Customer> = runCatching {
+    val array = JSONArray(json)
+    List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        Customer(item.optString("name"), cleanSyrianPhone(item.optString("phone")))
+    }.filter { it.name.isNotBlank() && isValidSyrianMobile(it.phone) }
+        .distinctBy { it.phone }
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
+}.getOrDefault(emptyList())
+
+fun addOrUpdateCustomer(customers: List<Customer>, nameRaw: String, phoneRaw: String): List<Customer> {
+    val name = nameRaw.trim()
+    val phone = cleanSyrianPhone(phoneRaw)
+    require(name.isNotBlank()) { "أدخل اسم الزبون" }
+    require(isValidSyrianMobile(phone)) { "أدخل رقم هاتف سوري صحيحاً" }
+    return (customers.filterNot { it.phone == phone } + Customer(name, phone))
+        .sortedBy { it.name.lowercase(Locale.ROOT) }
+}
 
 data class TransferRecord(
     val id: Long,
@@ -87,7 +159,8 @@ data class TransferRecord(
     val baseCostSyp: Double,
     val profitSyp: Double,
     val finalPriceSyp: Double,
-    val status: TransferStatus = TransferStatus.PENDING
+    val status: TransferStatus = TransferStatus.PENDING,
+    val note: String = ""
 )
 
 fun formatPlainNumber(value: Double): String {
@@ -122,18 +195,16 @@ fun computePrice(
 ): Triple<Double, Double, Double> {
     require(denom.units.isFinite() && denom.units > 0.0) { "الفئة غير صالحة" }
     require(denom.price.isFinite() && denom.price >= 0.0) { "السعر غير صالح" }
-    require(settings.profitValue.isFinite() && settings.profitValue >= 0.0) { "قيمة الربح غير صالحة" }
+    val profitPercent = settings.profitPercentFor(operatorData.type.key)
+    require(profitPercent.isFinite() && profitPercent >= 0.0 && profitPercent <= 1000.0) { "نسبة الربح غير صالحة" }
     val base = if (operatorData.currency.equals("USD", ignoreCase = true)) {
         require(settings.usdRate.isFinite() && settings.usdRate > 0.0) { "أدخل سعر الصرف أولاً" }
         BigDecimal(denom.price.toString()).multiply(BigDecimal(settings.usdRate.toString()))
     } else {
         BigDecimal(denom.price.toString())
     }
-    val profit = if (settings.profitType == "PERCENT") {
-        base.multiply(BigDecimal(settings.profitValue.toString())).divide(BigDecimal("100"), 8, RoundingMode.HALF_UP)
-    } else {
-        BigDecimal(settings.profitValue.toString())
-    }
+    val profit = base.multiply(BigDecimal(profitPercent.toString()))
+        .divide(BigDecimal("100"), 8, RoundingMode.HALF_UP)
     val rawFinal = base.add(profit)
     val finalPrice = if (settings.roundingStep > 0) {
         val step = BigDecimal(settings.roundingStep)
@@ -143,6 +214,44 @@ fun computePrice(
     }
     val netProfit = finalPrice.subtract(base)
     return Triple(base.toDouble(), netProfit.toDouble(), finalPrice.toDouble())
+}
+
+data class UssdTemplateSanitization(
+    val template: String,
+    val replacedPlaceholders: List<String> = emptyList(),
+    val ambiguous: Boolean = false
+)
+
+/**
+ * Moves literal credentials out of an editable USSD template and back into
+ * their encrypted credential fields. Duplicate values are rejected because
+ * their intended placeholder cannot be inferred safely.
+ */
+fun sanitizeUssdTemplateSecrets(
+    template: String,
+    pin: String,
+    binCode: String,
+    distributorCode: String,
+    distributorPassword: String
+): UssdTemplateSanitization {
+    val secrets = listOf(
+        "{PIN}" to pin.trim(),
+        "{BIN}" to binCode.trim(),
+        "{DISTRIBUTOR}" to distributorCode.trim(),
+        "{PASSWORD}" to distributorPassword.trim()
+    ).filter { (placeholder, value) -> value.length >= 3 && template.contains(value) }
+    val duplicateValues = secrets.groupBy { it.second }.filterValues { it.size > 1 }
+    if (duplicateValues.isNotEmpty()) return UssdTemplateSanitization(template, ambiguous = true)
+
+    var sanitized = template
+    val replaced = mutableListOf<String>()
+    secrets.sortedByDescending { it.second.length }.forEach { (placeholder, value) ->
+        if (sanitized.contains(value)) {
+            sanitized = sanitized.replace(value, placeholder)
+            replaced.add(placeholder)
+        }
+    }
+    return UssdTemplateSanitization(sanitized, replaced)
 }
 
 fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: String, binCode: String = "", distributorCode: String = "", distributorPassword: String = ""): String {
@@ -362,6 +471,7 @@ fun serializeRecords(records: List<TransferRecord>): String {
             put("profitSyp", r.profitSyp)
             put("finalPriceSyp", r.finalPriceSyp)
             put("status", r.status.key)
+            put("note", r.note)
         })
     }
     return arr.toString()
@@ -384,7 +494,8 @@ fun deserializeRecords(jsonText: String): List<TransferRecord> {
                 dateTimeText = o.optString("dateTimeText"), phone = o.optString("phone"),
                 operator = operator, units = o.getDouble("units"),
                 baseCostSyp = o.getDouble("baseCostSyp"), profitSyp = o.getDouble("profitSyp"),
-                finalPriceSyp = o.getDouble("finalPriceSyp"), status = status
+                finalPriceSyp = o.getDouble("finalPriceSyp"), status = status,
+                note = o.optString("note", "")
             )
         }.sortedByDescending { it.timestamp }
     }.getOrDefault(emptyList())

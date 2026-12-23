@@ -27,7 +27,7 @@ jobs:
 
       - name: Install Gradle 8.9
         run: |
-          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-8.9-bin.zip --output "$RUNNER_TEMP/gradle.zip"
+          curl --retry 4 --retry-all-errors --retry-delay 3 --fail --location --silent --show-error https://downloads.gradle.org/distributions/gradle-8.9-bin.zip --output "$RUNNER_TEMP/gradle.zip"
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
 
@@ -40,7 +40,7 @@ jobs:
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: sharaf-operator-transfer-v1.2-debug
+          name: sharaf-transfer-v1.6-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

@@ -7,7 +7,10 @@ import android.net.Uri
 import android.os.Build
 
 /** SIM information is represented without API-21/23 types so this file can load on Android 4.x. */
-data class SimOption(val id: String, val label: String, val handle: Any?)
+data class SimOption(val id: String, val label: String, val handle: Any?, val subscriptionId: Int = -1)
+
+fun subscriptionIdFromSimId(simId: String): Int =
+    simId.substringAfterLast("|", "").toIntOrNull() ?: -1
 
 @SuppressLint("MissingPermission")
 fun getAvailableSims(context: Context): List<SimOption> {
@@ -17,10 +20,20 @@ fun getAvailableSims(context: Context): List<SimOption> {
         val manager = context.getSystemService("telecom") ?: return emptyList()
         val accounts = managerClass.getMethod("getCallCapablePhoneAccounts").invoke(manager) as? List<*>
             ?: return emptyList()
+        val subscriptionIds = runCatching {
+            val subscriptions = context.getSystemService("telephony_subscription_service") ?: return@runCatching emptyList<Int>()
+            val infos = subscriptions.javaClass.getMethod("getActiveSubscriptionInfoList").invoke(subscriptions) as? List<*>
+                ?: return@runCatching emptyList<Int>()
+            infos.sortedBy { info ->
+                runCatching { info!!.javaClass.getMethod("getSimSlotIndex").invoke(info) as Int }.getOrDefault(Int.MAX_VALUE)
+            }.mapNotNull { info ->
+                runCatching { info!!.javaClass.getMethod("getSubscriptionId").invoke(info) as Int }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
         accounts.mapIndexedNotNull { index, handle ->
             if (handle == null) null else {
                 val handleClass = handle.javaClass
-                val id = runCatching { handleClass.getMethod("getId").invoke(handle)?.toString() }.getOrNull()
+                val handleId = runCatching { handleClass.getMethod("getId").invoke(handle)?.toString() }.getOrNull()
                     ?: "sim-$index"
                 val account = runCatching {
                     managerClass.getMethod("getPhoneAccount", handleClass).invoke(manager, handle)
@@ -28,7 +41,8 @@ fun getAvailableSims(context: Context): List<SimOption> {
                 val label = account?.let {
                     runCatching { it.javaClass.getMethod("getLabel").invoke(it)?.toString() }.getOrNull()
                 }?.takeIf { it.isNotBlank() } ?: "شريحة ${index + 1}"
-                SimOption(id, "$label (#${index + 1})", handle)
+                val subscriptionId = subscriptionIds.getOrNull(index) ?: -1
+                SimOption("$handleId|$subscriptionId", "$label (#${index + 1})", handle, subscriptionId)
             }
         }
     }.getOrDefault(emptyList())
@@ -47,6 +61,19 @@ fun executeUssdCall(
     val encodedCode = rawUssdCode.replace("#", "%23")
     val action = if (directCallAllowed) Intent.ACTION_CALL else Intent.ACTION_DIAL
     val intent = Intent(action, Uri.parse("tel:$encodedCode")).apply {
+        // Best-effort compatibility hints for older dual-SIM firmware such as Samsung Duos.
+        // These are vendor-specific extras; the handset's dialer ultimately controls SIM routing.
+        val legacySlot = when (preferredSimId) {
+            "slot:0" -> 0
+            "slot:1" -> 1
+            else -> -1
+        }
+        if (directCallAllowed && legacySlot >= 0) {
+            putExtra("com.android.phone.force.slot", true)
+            putExtra("com.android.phone.extra.slot", legacySlot)
+            putExtra("simSlot", legacySlot)
+            putExtra("slot", legacySlot)
+        }
         if (Build.VERSION.SDK_INT >= 23 && directCallAllowed && preferredSimId.isNotBlank()) {
             runCatching {
                 val selected = getAvailableSims(context).firstOrNull { it.id == preferredSimId }?.handle
