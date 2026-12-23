@@ -103,8 +103,27 @@ class UssdBalanceWorker(
     }
 
     private fun showLowBalanceNotification(operatorKey: String, amount: Double, minimum: Double) {
+        BalanceNotificationHelper.show(applicationContext, operatorKey, amount, minimum)
+    }
+
+    private fun saveUnsupported(storage: LocalStorage, key: String) {
+        val previous = storage.loadBalanceSnapshot(key)
+        storage.saveBalanceSnapshot(previous.copy(
+            error = "هذا الإصدار من Android لا يتيح قراءة رد USSD في الخلفية. استخدم الاستعلام اليدوي من شاشة الاتصال."
+        ))
+    }
+
+    private fun savePermissionError(storage: LocalStorage, key: String) {
+        val previous = storage.loadBalanceSnapshot(key)
+        storage.saveBalanceSnapshot(previous.copy(error = "امنح إذن الاتصال المباشر لتحديث الرصيد تلقائياً"))
+    }
+}
+
+
+object BalanceNotificationHelper {
+    fun show(context: Context, operatorKey: String, amount: Double, minimum: Double) {
         if (Build.VERSION.SDK_INT < 26) return
-        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "sharaf_low_balance"
         if (manager.getNotificationChannel(channelId) == null) {
             manager.createNotificationChannel(
@@ -118,7 +137,7 @@ class UssdBalanceWorker(
             )
         }
         val carrier = if (operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
-        val notification = Notification.Builder(applicationContext, channelId)
+        val notification = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("تنبيه انخفاض رصيد $carrier")
             .setContentText("الرصيد المتبقي ${formatPlainNumber(amount)} — وصل إلى الحد الأدنى ${formatPlainNumber(minimum)}")
@@ -132,17 +151,5 @@ class UssdBalanceWorker(
             .setWhen(System.currentTimeMillis())
             .build()
         manager.notify(if (operatorKey == OperatorType.MTN.key) 3101 else 3102, notification)
-    }
-
-    private fun saveUnsupported(storage: LocalStorage, key: String) {
-        val previous = storage.loadBalanceSnapshot(key)
-        storage.saveBalanceSnapshot(previous.copy(
-            error = "هذا الإصدار من Android لا يتيح قراءة رد USSD في الخلفية. استخدم الاستعلام اليدوي من شاشة الاتصال."
-        ))
-    }
-
-    private fun savePermissionError(storage: LocalStorage, key: String) {
-        val previous = storage.loadBalanceSnapshot(key)
-        storage.saveBalanceSnapshot(previous.copy(error = "امنح إذن الاتصال المباشر لتحديث الرصيد تلقائياً"))
     }
 }
