@@ -758,7 +758,7 @@ class MainActivity : Activity() {
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
             val target = normalizeDigits(bundleTargetInput.text.toString())
                 .replace('٫', '.').replace(',', '.').toDoubleOrNull()
-            val isDirectCategory = matchingDenomination(op, bundleTargetInput.text.toString()) != null
+            val isDirectCategory = findMatchingDenomination(op, bundleTargetInput.text.toString()) != null
             if (op == null || target == null || !target.isFinite() || target <= 0.0 || isDirectCategory) {
                 bundlePlansPanel.removeAllViews()
                 bundlePlansPanel.visibility = View.GONE
@@ -928,7 +928,7 @@ class MainActivity : Activity() {
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
             val typedCategory = bundleTargetInput.text.toString()
-            val denom = matchingDenomination(selected, typedCategory)
+            val denom = findMatchingDenomination(selected, typedCategory)
             val generatedCode = if (phone.isNotBlank() && selected != null && denom != null)
                 buildCode(selected, phone, denom) else ""
             codePreview.tag = generatedCode.takeIf {
@@ -1051,12 +1051,6 @@ class MainActivity : Activity() {
         refreshCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
         scheduleBundlePlansRefresh()
-    }
-
-    private fun matchingDenomination(op: OperatorData?, raw: String): Denomination? {
-        val normalized = normalizeDigits(raw).replace('٫', '.').replace(',', '.')
-        val units = normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-        return op?.denominations?.firstOrNull { kotlin.math.abs(it.units - units) < 0.000001 }
     }
 
     private fun currentOperator(index: Int, entries: List<OperatorData>, phone: String): OperatorData? {
