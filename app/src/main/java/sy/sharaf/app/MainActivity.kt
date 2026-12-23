@@ -583,10 +583,70 @@ class MainActivity : Activity() {
         }
         pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
         pageBody.addView(bundleTargetInput, matchWrap())
-        pageBody.addView(text(
-            "أدخل كامل الكمية المطلوبة؛ سيعرض شرف بدائل من تحويلة إلى ست تحويلات، مع اختيار المجموع المطابق أو الأقرب الأعلى.",
-            11f, C_MUTED, false
-        ), matchWrap())
+        val bundlePlansPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        pageBody.addView(bundlePlansPanel, matchWrap())
+
+        fun refreshBundlePlans() {
+            bundlePlansPanel.removeAllViews()
+            val phone = cleanSyrianPhone(phoneInput.text.toString())
+            val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
+            val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
+            if (op == null || target == null || !target.isFinite() || target <= 0.0) {
+                bundlePlansPanel.visibility = View.GONE
+                return
+            }
+            val plans = runCatching { planTransferBundleOptions(op.denominations, target) }
+                .getOrElse {
+                    bundlePlansPanel.visibility = View.GONE
+                    return
+                }.take(3)
+            if (plans.isEmpty()) {
+                bundlePlansPanel.addView(text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false), matchWrap())
+                bundlePlansPanel.visibility = View.VISIBLE
+                return
+            }
+            bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
+            plans.forEachIndexed { planIndex, plan ->
+                val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = rounded(C_PANEL, 12)
+                }
+                val match = if (plan.exactMatch) "مطابق تماماً" else "زيادة ${formatPlainNumber(plan.difference)} وحدة"
+                card.addView(text("الخطة ${planIndex + 1}  •  ${plan.denominations.size} تحويلات", 17f, C_TEXT, true), matchWrap())
+                card.addView(text(
+                    "المطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة  •  المجموع: ${formatPlainNumber(plan.plannedUnits)} وحدة\n$match",
+                    14f, C_BLUE, true
+                ), matchWrap())
+                plan.denominations.forEachIndexed { index, denomination ->
+                    val item = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 16f, C_TEXT, true),
+                        LinearLayout.LayoutParams(0, dp(50), 1f))
+                    item.addView(button("تحويل") {
+                        launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
+                            refreshBundlePlans()
+                        }
+                    }, LinearLayout.LayoutParams(dp(104), dp(50)))
+                    card.addView(item, matchWrap())
+                }
+                card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
+                    if (!isValidSyrianMobile(phone)) toast("أدخل رقم هاتف سوري صحيحاً أولاً")
+                    else launchBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, 0)
+                }, matchWrap())
+                card.addView(button("تعديل تفاصيل الخطة ${planIndex + 1}") {
+                    showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim(), bundleTag)
+                }, matchWrap())
+                bundlePlansPanel.addView(card, matchWrap())
+            }
+            bundlePlansPanel.visibility = View.VISIBLE
+        }
 
         val autoFillSwitch = CheckBox(this).apply {
             text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
@@ -664,24 +724,6 @@ class MainActivity : Activity() {
             maxLines = 3
         }
         pageBody.addView(notesInput, matchWrap())
-        pageBody.addView(button("اقتراح تقسيم الرصيد") {
-            val phone = cleanSyrianPhone(phoneInput.text.toString())
-            val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
-            if (!isValidSyrianMobile(phone) || op == null) {
-                toast("أدخل رقم هاتف صحيحاً واختر الشركة أولاً")
-            } else if (target == null || !target.isFinite() || target <= 0.0) {
-                toast("أدخل الكمية الإجمالية المطلوبة")
-            } else {
-                runCatching { planTransferBundleOptions(op.denominations, target) }
-                    .onSuccess { plans ->
-                        if (plans.isEmpty()) toast("لا يمكن تكوين المبلغ المطلوب بست تحويلات أو أقل")
-                        else showBundleOptionsDialog(phone, op, plans, notesInput.text.toString().trim())
-                    }
-                    .onFailure { toast(it.message ?: "تعذر إعداد خطة التحويل") }
-            }
-        }, matchWrap())
-
         val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
@@ -795,8 +837,16 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 updateDenominations(position)
+                refreshBundlePlans()
             }
         }
+        bundleTargetInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshBundlePlans()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         denomSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -859,6 +909,7 @@ class MainActivity : Activity() {
         })
         refreshCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
+        refreshBundlePlans()
     }
 
     private fun currentOperator(index: Int, entries: List<OperatorData>, phone: String): OperatorData? {
