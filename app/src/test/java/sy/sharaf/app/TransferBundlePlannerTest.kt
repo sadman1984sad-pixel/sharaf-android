@@ -55,6 +55,31 @@ class TransferBundlePlannerTest {
         assertTrue(options.isEmpty())
     }
 
+    @Test fun fullMtnCatalogCanPlanLargeAmounts() {
+        val fullCatalog = listOf(
+            10.0, 12.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0, 60.0, 70.0,
+            85.0, 100.0, 170.0, 200.0, 280.0, 360.0, 400.0, 500.0, 600.0, 750.0, 1000.0
+        ).map { Denomination(it, it) }
+
+        val options = planTransferBundleOptions(fullCatalog, 2000.0)
+
+        assertEquals(6, options.size)
+        assertTrue(options.all { it.plannedUnits >= 2000.0 })
+        assertTrue(options.any { it.exactMatch && it.denominations.size == 2 })
+    }
+
+    @Test fun interruptedPlanningCanBeCancelledImmediately() {
+        Thread.currentThread().interrupt()
+        try {
+            planTransferBundleOptions(denominations, 55.0)
+            throw AssertionError("Expected cancelled planning to stop")
+        } catch (_: java.util.concurrent.CancellationException) {
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
     @Test fun invalidTargetIsRejected() {
         try {
             planTransferBundleOptions(denominations, 0.0)
