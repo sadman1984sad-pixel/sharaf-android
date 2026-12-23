@@ -29,6 +29,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -92,6 +93,7 @@ class MainActivity : Activity() {
     private lateinit var pageBody: LinearLayout
     private lateinit var pageTitle: TextView
     private lateinit var backButton: Button
+    private lateinit var drawer: PopupWindow
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -139,6 +141,8 @@ class MainActivity : Activity() {
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(text("شرف", 24f, C_TEXT, true))
         brand.addView(text("أداة تحويل الرصيد", 12f, C_MUTED, false))
+        val menuButton = navButton("☰") { showSideMenu() }
+        bar.addView(menuButton, LinearLayout.LayoutParams(dp(44), dp(40)).apply { rightMargin = dp(8) })
         bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         pageTitle = text("التحويل", 15f, C_BLUE, true)
         bar.addView(pageTitle)
@@ -162,6 +166,46 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         setContentView(root)
+    }
+
+    private fun showSideMenu() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(22), dp(16), dp(18))
+            setBackground(GradientDrawable().apply {
+                setColor(C_PANEL)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), C_RAISED)
+            })
+            setRtlCompat(this, true)
+        }
+        panel.addView(text("شرف", 23f, C_TEXT, true))
+        panel.addView(text("إدارة تحويل الرصيد", 12f, C_MUTED, false))
+        panel.addView(separator())
+        val entries = listOf(
+            "التحويل السريع" to "transfer",
+            "سجل التحويلات والأرباح" to "history",
+            "دليل الزبائن" to "customers",
+            "أرصدة الشرائح" to "balances",
+            "إعدادات التحويل والشركات" to "settings"
+        )
+        entries.forEach { (title, destination) ->
+            panel.addView(button(title) {
+                drawer.dismiss()
+                showPage(destination)
+            }, matchWrap())
+        }
+        panel.addView(separator())
+        panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
+        drawer = PopupWindow(panel, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(GradientDrawable().apply {
+                setColor(C_PANEL)
+                cornerRadius = dp(18).toFloat()
+            })
+            if (Build.VERSION.SDK_INT >= 21) elevation = dp(12).toFloat()
+            showAtLocation(root, Gravity.TOP or Gravity.RIGHT, dp(8), dp(8))
+        }
     }
 
     private fun currentNavigationSnapshot() =
