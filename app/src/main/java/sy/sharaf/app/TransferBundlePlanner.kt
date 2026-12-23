@@ -42,6 +42,10 @@ fun planTransferBundleOptions(
     val largest = values.last()
     val roundedTarget = target / 100.0
     val plans = mutableListOf<TransferBundlePlan>()
+    // Bound worst-case work for user-edited catalogs with hundreds of entries.
+    // Typical MTN/Syriatel catalogs complete far below this limit.
+    var visitedNodes = 0
+    val maxSearchNodes = 350_000
 
     for (count in 1..maxTransfers) {
         var bestTotal: Long? = null
@@ -51,6 +55,10 @@ fun planTransferBundleOptions(
         fun search(startIndex: Int, remaining: Int, total: Long) {
             // Let stale searches stop immediately when a user changes the amount or leaves the page.
             if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
+            visitedNodes += 1
+            require(visitedNodes <= maxSearchNodes) {
+                "عدد فئات الرصيد كبير جداً لإعداد خطة آمنة. قلّل الفئات غير المستخدمة من إعدادات الشركة."
+            }
             if (remaining == 0) {
                 if (total >= target && (bestTotal == null || total < bestTotal!!)) {
                     bestTotal = total
