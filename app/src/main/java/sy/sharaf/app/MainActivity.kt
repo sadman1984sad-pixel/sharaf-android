@@ -268,6 +268,18 @@ class MainActivity : Activity() {
         }
         panel.addView(separator())
         panel.addView(text("أكواد سيريتل", 15f, C_BLUE, true))
+        panel.addView(button("معرفة رصيد الوحدات") {
+            drawer.dismiss()
+            runSyriatelShortcut("balance")
+        }, matchWrap())
+        panel.addView(button("تغيير الرمز السري لخط سيريتل") {
+            drawer.dismiss()
+            promptSyriatelPinChange()
+        }, matchWrap())
+        panel.addView(button("قائمة خدمات عبيلي") {
+            drawer.dismiss()
+            confirmAndOpenDialer("قائمة خدمات عبيلي", SYRIATEL_ABILI_MENU_CODE)
+        }, matchWrap())
         panel.addView(button("إهداء الرصيد — إهداء الباقات") {
             drawer.dismiss()
             confirmAndOpenDialer("إهداء الرصيد", SYRIATEL_GIFT_BALANCE_CODE)
@@ -947,6 +959,11 @@ class MainActivity : Activity() {
                 launchBundleStep(phone, op, plan, note, bundleTag, firstUnfinished)
             }
             .create()
+
+        panel.addView(button("عرض تقرير التحويلات") {
+            detailDialog.dismiss()
+            showBundleReport(phone, op, plan, note, bundleTag)
+        }, matchWrap())
 
         plan.denominations.forEachIndexed { index, denomination ->
             val existing = latest[index]
