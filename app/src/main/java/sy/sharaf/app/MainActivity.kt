@@ -23,11 +23,9 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.AutoCompleteTextView
 import android.widget.ArrayAdapter
@@ -154,28 +152,10 @@ class MainActivity : Activity() {
         }
     }
 
-    // Hide the soft keyboard when the user taps outside the active field.
-    // This lets the user reach the inline plans and scroll on compact legacy phones.
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            val focused = currentFocus
-            if (focused is EditText) {
-                val location = IntArray(2)
-                focused.getLocationOnScreen(location)
-                val x = event.rawX
-                val y = event.rawY
-                val insideFocusedField =
-                    x >= location[0] && x <= location[0] + focused.width &&
-                    y >= location[1] && y <= location[1] + focused.height
-                if (!insideFocusedField) {
-                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
-                        ?.hideSoftInputFromWindow(focused.windowToken, 0)
-                    focused.clearFocus()
-                }
-            }
-        }
-        return super.dispatchTouchEvent(event)
-    }
+    // Do not intercept touch events globally: Android's native EditText selection
+    // handles long-press, drag handles, and the copy/paste contextual action mode.
+    // The previous dispatchTouchEvent override cleared focus during that gesture on
+    // legacy Android devices, causing the system text-selection UI to crash the app.
 
     private fun showSplashScreen() {
         // Use the approved complete Sharaf splash artwork (not a placeholder logo).
