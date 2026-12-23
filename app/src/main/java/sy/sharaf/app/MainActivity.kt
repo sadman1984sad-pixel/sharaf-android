@@ -1203,7 +1203,9 @@ class MainActivity : Activity() {
                 if (raw.isBlank()) toast("أدخل قالب USSD أولاً") else {
                     val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
                     val found = known.filter { raw.contains(it, ignoreCase = true) }
-                    val message = "المتغيرات المعروفة الموجودة: ${if (found.isEmpty()) "لا يوجد" else found.joinToString("، ")}\n\nهذا فحص بنية القالب فقط."
+                    val unknown = Regex("\\{[^}]+\\}").findAll(raw).map { it.value }.filter { token -> known.none { it.equals(token, ignoreCase = true) } }.toList()
+                    val sample = buildUssdCode(raw, "0931234567", Denomination(10.0, 10.0), currentCredentials.pin.ifBlank { "1234" }, currentCredentials.binCode.ifBlank { "BIN" }, currentCredentials.distributorCode.ifBlank { "DIST" }, currentCredentials.distributorPassword.ifBlank { "PASS" })
+                    val message = buildString { append("المتغيرات المعروفة الموجودة: ${if (found.isEmpty()) "لا يوجد" else found.joinToString("، ")}"); if (unknown.isNotEmpty()) append("\\nمتغيرات غير معروفة: ${unknown.joinToString("، ")}"); append("\\n\\nمثال توضيحي بعد استبدال المتغيرات:\\n").append(sample); append("\\n\\nهذا فحص بنية فقط ولا يؤكد قبول شركة الاتصالات للكود.") }
                     AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
                         .setPositiveButton("حسناً", null).show()
                 }
@@ -1229,7 +1231,9 @@ class MainActivity : Activity() {
                         append("المتغيرات المعروفة الموجودة: ")
                         append(if (found.isEmpty()) "لا يوجد" else found.joinToString("، "))
                         if (unknown.isNotEmpty()) append("\nمتغيرات غير معروفة: ${unknown.joinToString("، ")}")
-                        append("\n\nهذا فحص بنية القالب فقط، ولا يؤكد أن الكود مقبول لدى شركة الاتصالات.")
+                        val sample = buildUssdCode(raw, "0931234567", Denomination(10.0, 10.0), currentCredentials.pin.ifBlank { "1234" }, currentCredentials.binCode.ifBlank { "BIN" }, currentCredentials.distributorCode.ifBlank { "DIST" }, currentCredentials.distributorPassword.ifBlank { "PASS" })
+                        append("\\n\\nمثال توضيحي بعد استبدال المتغيرات:\\n").append(sample)
+                        append("\\n\\nهذا فحص بنية القالب فقط، ولا يؤكد أن الكود مقبول لدى شركة الاتصالات.")
                     }
                     AlertDialog.Builder(this).setTitle("نتيجة فحص القالب").setMessage(message)
                         .setPositiveButton("حسناً", null).show()
