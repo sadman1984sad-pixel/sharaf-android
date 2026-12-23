@@ -731,8 +731,24 @@ class MainActivity : Activity() {
             else -> op.ussdTemplate
         }
         if (op.type.key == OperatorType.MTN.key && credentials.pin.isBlank()) return ""
-        return buildUssdCode(template, phone, denom, credentials.pin, credentials.binCode,
-            credentials.distributorCode, credentials.distributorPassword)
+        val requiredValues = mapOf(
+            "{PHONE}" to phone,
+            "{AMOUNT}" to (denom?.formatUnits() ?: ""),
+            "{PIN}" to credentials.pin,
+            "{BIN}" to credentials.binCode,
+            "{DISTRIBUTOR}" to credentials.distributorCode,
+            "{PASSWORD}" to credentials.distributorPassword,
+            "{B}" to credentials.serviceB,
+            "{C}" to credentials.serviceC,
+            "{D}" to credentials.serviceD,
+            "{E}" to credentials.serviceE
+        )
+        if (requiredValues.any { (placeholder, value) -> template.contains(placeholder) && value.isBlank() }) return ""
+        return buildUssdCode(
+            template, phone, denom, credentials.pin, credentials.binCode,
+            credentials.distributorCode, credentials.distributorPassword,
+            credentials.serviceB, credentials.serviceC, credentials.serviceD, credentials.serviceE
+        )
     }
 
     private fun calculatePrice(op: OperatorData, denom: Denomination): Triple<Double, Double, Double>? =
@@ -1686,7 +1702,7 @@ class MainActivity : Activity() {
         )
         advanced.addView(text("يُستخدم هذا الكود فقط لقراءة رصيد الشريحة وتحديث صفحة الأرصدة.", 11f, C_BLUE, false))
         advanced.addView(text(
-            "المتغيرات: {PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} الرمز الثاني • {DISTRIBUTOR} رمز الموزع • {PASSWORD} كلمة المرور.",
+            "المتغيرات: {PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} الرمز الثاني • {DISTRIBUTOR} رمز الموزع • {PASSWORD} كلمة المرور • {B} و{C} و{D} و{E} حقول خدمة قابلة للضبط.",
             11f, C_MUTED, false
         ))
 
@@ -1738,7 +1754,7 @@ class MainActivity : Activity() {
             pageBody.addView(button("فحص قالب الكود") {
                 val raw = visibleTemplate.text.toString()
                 if (raw.isBlank()) toast("أدخل قالب USSD أولاً") else {
-                    val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
+                    val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}", "{B}", "{C}", "{D}", "{E}")
                     val found = known.filter { raw.contains(it, ignoreCase = true) }
                     val unknown = Regex("\\{[^}]+\\}").findAll(raw).map { it.value }.filter { token -> known.none { it.equals(token, ignoreCase = true) } }.toList()
                     val sample = buildUssdCode(raw, "0931234567", Denomination(10.0, 10.0), currentCredentials.pin.ifBlank { "1234" }, currentCredentials.binCode.ifBlank { "5678" }, currentCredentials.distributorCode.ifBlank { "DIST" }, currentCredentials.distributorPassword.ifBlank { "PASS" })
