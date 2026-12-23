@@ -76,6 +76,7 @@ private var C_BLUE = Color.rgb(190, 105, 255)
 private var C_PURPLE = Color.rgb(151, 55, 245)
 private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
 private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+private val UNRESOLVED_TEMPLATE_REGEX = Regex("\\{[^}]+\\}")
 
 private data class NavigationSnapshot(val page: String, val settingsSection: String, val selectedOtherOperatorKey: String)
 
@@ -723,6 +724,11 @@ class MainActivity : Activity() {
                     bundlePlanFuture = bundlePlannerExecutor.submit {
                         val result = runCatching {
                             planTransferBundleOptions(denominationSnapshot, target)
+                                .sortedWith(
+                                    compareBy<TransferBundlePlan>({ if (it.exactMatch) 0 else 1 })
+                                        .thenBy { it.difference }
+                                        .thenBy { it.denominations.size }
+                                )
                                 .take(if (target >= 5000.0) 3 else 2)
                         }
                         bundlePlanHandler.post {
@@ -835,7 +841,7 @@ class MainActivity : Activity() {
                 toast("أكمل قالب USSD وبيانات الشركة من الإضافات ثم الإعدادات")
             } else if (code.length > 120 || code.any { it.isWhitespace() }) {
                 toast("كود USSD غير صالح؛ راجع إعدادات الشركة")
-            } else if (Regex("\\{[^}]+\\}").containsMatchIn(code)) {
+            } else if (UNRESOLVED_TEMPLATE_REGEX.containsMatchIn(code)) {
                 toast("بقي متغير غير مستبدل في كود USSD؛ راجع إعدادات الشركة")
             } else if (!code.startsWith("*") || !code.endsWith("#")) {
                 toast("صيغة USSD يجب أن تبدأ بـ * وتنتهي بـ #")
@@ -884,7 +890,7 @@ class MainActivity : Activity() {
                 buildCode(selected, phone, denom) else ""
             codePreview.tag = generatedCode.takeIf {
                 it.startsWith("*") && it.endsWith("#") &&
-                    !Regex("\\{[^}]+\\}").containsMatchIn(it) &&
+                    !UNRESOLVED_TEMPLATE_REGEX.containsMatchIn(it) &&
                     it.length <= 120 && it.none { ch -> ch.isWhitespace() }
             }
             codePreview.text = when {
@@ -949,9 +955,12 @@ class MainActivity : Activity() {
                 refreshPreview()
             }
         }
+        // Build the phone lookup once per screen instead of scanning the full customer list
+        // on every digit typed into the recipient field.
+        val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
         fun refreshCustomerMatch(rawPhone: String) {
             val phone = cleanSyrianPhone(rawPhone)
-            val customer = customers.firstOrNull { cleanSyrianPhone(it.phone) == phone && phone.isNotBlank() }
+            val customer = if (phone.isBlank()) null else customerByPhone[phone]
             when {
                 phone.isBlank() -> {
                     customerMatchText.text = "سيظهر اسم الزبون المحفوظ عند إدخال الرقم"
@@ -1314,7 +1323,7 @@ class MainActivity : Activity() {
     private fun isValidBundleCode(code: String): Boolean =
         code.isNotBlank() && code.length <= 120 && code.none { it.isWhitespace() } &&
             code.startsWith("*") && code.endsWith("#") &&
-            !Regex("\\{[^}]+\\}").containsMatchIn(code)
+            !UNRESOLVED_TEMPLATE_REGEX.containsMatchIn(code)
 
     private fun launchBundleStep(
         phone: String,
