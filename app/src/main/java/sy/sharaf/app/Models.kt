@@ -151,6 +151,23 @@ fun deserializeCustomers(json: String): List<Customer> = runCatching {
         .sortedBy { it.name.lowercase(Locale.ROOT) }
 }.getOrDefault(emptyList())
 
+fun findCustomersByPhoneDigits(
+    customers: List<Customer>,
+    rawDigits: String,
+    limit: Int = 20
+): List<Customer> {
+    val query = normalizeDigits(rawDigits).filter { it.isDigit() }
+    if (query.length < 3 || limit <= 0) return emptyList()
+    return customers.asSequence()
+        .filter { customer ->
+            val number = normalizeDigits(cleanSyrianPhone(customer.phone)).filter { it.isDigit() }
+            number.contains(query)
+        }
+        .distinctBy { cleanSyrianPhone(it.phone) }
+        .take(limit)
+        .toList()
+}
+
 fun addOrUpdateCustomer(customers: List<Customer>, nameRaw: String, phoneRaw: String): List<Customer> {
     val name = nameRaw.trim()
     val phone = cleanSyrianPhone(phoneRaw)
