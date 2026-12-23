@@ -31,6 +31,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -137,83 +138,41 @@ class MainActivity : Activity() {
         val splash = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(28), dp(24), dp(28))
-            background = GradientDrawable(
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackground(GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(8, 7, 20), Color.rgb(28, 9, 52), Color.rgb(8, 7, 20))
-            )
+                intArrayOf(Color.rgb(7, 6, 18), Color.rgb(24, 8, 44), Color.rgb(7, 6, 18))
+            ))
         }
-        val mark = TextView(this).apply {
-            text = "شرف"
+        // Reuse the exact same artwork as the launcher icon for a unified identity.
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_sharaf_icon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            contentDescription = "شرف لتحويل الاتصالات والبرمجيات"
+        }
+        splash.addView(logo, LinearLayout.LayoutParams(dp(292), dp(292)).apply {
             gravity = Gravity.CENTER
-            textSize = 52f
-            setTextColor(Color.rgb(238, 235, 248))
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = 0.04f
-            setShadowLayer(dp(18).toFloat(), 0f, 0f, C_PURPLE)
-        }
-        splash.addView(mark, LinearLayout.LayoutParams(-1, dp(92)))
-        val underline = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.TRANSPARENT, C_PURPLE, Color.rgb(226, 210, 255), C_PURPLE, Color.TRANSPARENT)
-            )
-        }
-        splash.addView(underline, LinearLayout.LayoutParams(dp(210), dp(3)).apply {
-            gravity = Gravity.CENTER
-            topMargin = dp(4)
-            bottomMargin = dp(18)
         })
-        val subtitle = TextView(this).apply {
-            text = "لتحويل الاتصالات والبرمجيات"
-            gravity = Gravity.CENTER
-            textSize = 18f
-            setTextColor(Color.rgb(224, 215, 242))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        splash.addView(subtitle, LinearLayout.LayoutParams(-1, -2))
-        val transferMark = TextView(this).apply {
-            text = "↗     ▣     ↙"
-            gravity = Gravity.CENTER
-            textSize = 30f
-            setTextColor(C_BLUE)
-            setPadding(0, dp(20), 0, dp(18))
-        }
-        splash.addView(transferMark, LinearLayout.LayoutParams(-1, -2))
-        val providers = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        listOf("MTN", "سيريتل").forEachIndexed { index, label ->
-            val pill = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                textSize = 16f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor(if (index == 0) Color.rgb(205, 153, 20) else Color.rgb(190, 35, 48))
-                    setStroke(dp(1), Color.rgb(229, 211, 255))
-                }
-                setPadding(dp(22), dp(9), dp(22), dp(9))
-            }
-            providers.addView(pill, LinearLayout.LayoutParams(-2, -2).apply {
-                leftMargin = dp(7)
-                rightMargin = dp(7)
-            })
-        }
-        splash.addView(providers)
+
         val slogan = TextView(this).apply {
             text = "كل تحويل… بثقة ووضوح"
             gravity = Gravity.CENTER
-            textSize = 17f
-            setTextColor(Color.rgb(218, 183, 255))
-            setPadding(0, dp(26), 0, dp(30))
+            textSize = 19f
+            setTextColor(Color.rgb(220, 190, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, C_PURPLE)
+            setPadding(dp(8), dp(10), dp(8), dp(14))
         }
         splash.addView(slogan, LinearLayout.LayoutParams(-1, -2))
+
+        val versionName = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+                ?.substringBefore("-")
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "1.6"
         val version = TextView(this).apply {
-            text = "الإصدار 1.5"
+            text = "الإصدار $versionName"
             gravity = Gravity.CENTER
             textSize = 13f
             setTextColor(C_MUTED)
