@@ -49,6 +49,8 @@ fun planTransferBundleOptions(
         val selected = ArrayList<Int>(count)
 
         fun search(startIndex: Int, remaining: Int, total: Long) {
+            // Let stale searches stop immediately when a user changes the amount or leaves the page.
+            if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
             if (remaining == 0) {
                 if (total >= target && (bestTotal == null || total < bestTotal!!)) {
                     bestTotal = total
@@ -64,6 +66,7 @@ fun planTransferBundleOptions(
             if (currentBest != null && total + values[startIndex] * remaining > currentBest) return
 
             for (index in startIndex until values.size) {
+                if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
                 val nextTotal = total + values[index]
                 val slotsAfter = remaining - 1
                 val best = bestTotal
