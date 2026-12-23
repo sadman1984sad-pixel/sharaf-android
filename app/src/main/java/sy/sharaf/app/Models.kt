@@ -467,13 +467,25 @@ fun addOrUpdateOperator(jsonText: String, keyRaw: String, nameRaw: String, prefi
 }
 
 fun addDenominationToCatalog(jsonText: String, operatorKey: String, unitsRaw: String, priceRaw: String): String {
-    val units = unitsRaw.replace(',', '.').toDoubleOrNull()
-    val price = priceRaw.replace(',', '.').toDoubleOrNull()
-    require(units != null && units.isFinite() && units > 0 && price != null && price.isFinite() && price >= 0) { "أدخل كمية وسعراً صحيحين" }
+    fun parseAmount(raw: String): Double? = normalizeDigits(raw.trim())
+        .replace('٫', '.')
+        .replace(',', '.')
+        .toDoubleOrNull()
+
+    val units = parseAmount(unitsRaw)
+    val price = parseAmount(priceRaw)
+    require(units != null && units.isFinite() && units > 0 &&
+        price != null && price.isFinite() && price >= 0) {
+        "أدخل كمية وسعراً صحيحين"
+    }
     val root = JSONObject(jsonText)
     val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
     val denoms = operator.getJSONArray("denominations")
-    for (i in 0 until denoms.length()) require(kotlin.math.abs(denoms.getJSONObject(i).getDouble("units") - units) > 0.000001) { "هذه الفئة موجودة مسبقاً" }
+    for (i in 0 until denoms.length()) {
+        require(kotlin.math.abs(denoms.getJSONObject(i).getDouble("units") - units) > 0.000001) {
+            "هذه الفئة موجودة مسبقاً"
+        }
+    }
     denoms.put(JSONObject().put("units", units).put("price", price))
     return root.toString(2)
 }
