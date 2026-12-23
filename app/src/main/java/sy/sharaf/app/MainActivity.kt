@@ -63,6 +63,8 @@ private const val REQ_CALL_PHONE = 4101
 private const val REQ_READ_PHONE = 4102
 private const val REQ_CREATE_CSV = 4103
 private const val REQ_PICK_CONTACT = 4104
+private const val REQ_PICK_TRANSFER_CONTACT = 4107
+private const val REQ_READ_CONTACTS = 4106
 private const val REQ_BALANCE_PERMISSION = 4105
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
@@ -88,6 +90,9 @@ class MainActivity : Activity() {
     private var customers: List<Customer> = emptyList()
     private var availableSims: List<SimOption> = emptyList()
     private var pendingTransferPhone = ""
+    private var contactSearchGeneration = 0L
+    private val contactSearchExecutor = Executors.newSingleThreadExecutor()
+    private val contactNameByPhone = mutableMapOf<String, String>()
     private var historySearchQuery = ""
     private var historyFromDate = ""
     private var historyToDate = ""
@@ -426,6 +431,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         cancelPendingBundlePlans()
+        contactSearchGeneration += 1L
+        contactSearchExecutor.shutdownNow()
         bundlePlannerExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -654,7 +661,17 @@ class MainActivity : Activity() {
             if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
         }
         pendingTransferPhone = ""
-        pageBody.addView(phoneInput, matchWrap())
+        val phoneEntryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        phoneEntryRow.addView(phoneInput, LinearLayout.LayoutParams(0, -2, 1f))
+        phoneEntryRow.addView(button("👤") {
+            runCatching {
+                startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_PICK_TRANSFER_CONTACT)
+            }.onFailure { toast("تعذر فتح سجل الأسماء") }
+        }, LinearLayout.LayoutParams(dp(58), dp(64)).apply { leftMargin = dp(6) })
+        pageBody.addView(phoneEntryRow, matchWrap())
 
         val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
@@ -1124,25 +1141,43 @@ class MainActivity : Activity() {
                 phoneInput.dismissDropDown()
                 return
             }
-            val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
-            matches.forEach { customer ->
-                // Keep the normalized recipient number first so Android's built-in
-                // autocomplete filter and the selected adapter row refer to the same customer.
-                phoneSuggestionAdapter.add(cleanSyrianPhone(customer.phone) + "  •  " + customer.name)
-            }
-            phoneSuggestionAdapter.notifyDataSetChanged()
-            if (matches.isNotEmpty() && phoneInput.hasFocus()) {
-                phoneInput.post {
+            val localMatches = findCustomersByPhoneDigits(customers, query, limit = 20)
+            val suggestions = linkedMapOf<String, String>()
+            localMatches.forEach { suggestions[cleanSyrianPhone(it.phone)] = it.name }
+            fun publishSuggestions() {
+                if (applyingPhoneSuggestion || !phoneInput.hasFocus()) return
+                phoneSuggestionAdapter.clear()
+                suggestions.forEach { (number, name) -> phoneSuggestionAdapter.add("$number  •  $name") }
+                phoneSuggestionAdapter.notifyDataSetChanged()
+                if (suggestions.isNotEmpty()) phoneInput.post {
                     if (!applyingPhoneSuggestion && phoneInput.hasFocus()) phoneInput.showDropDown()
+                } else phoneInput.dismissDropDown()
+            }
+            publishSuggestions()
+            if (checkSelfPermissionCompat(Manifest.permission.READ_CONTACTS)) {
+                val generation = ++contactSearchGeneration
+                contactSearchExecutor.execute {
+                    val matches = queryDeviceContacts(query, 20)
+                    runOnUiThread {
+                        if (generation != contactSearchGeneration || isFinishing) return@runOnUiThread
+                        matches.forEach { (number, name) ->
+                            contactNameByPhone[number] = name
+                            if (!suggestions.containsKey(number)) suggestions[number] = name
+                        }
+                        publishSuggestions()
+                        refreshCustomerMatch(phoneInput.text.toString())
+                    }
                 }
             } else {
-                phoneInput.dismissDropDown()
+                pendingTransferPhone = phoneInput.text.toString()
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_READ_CONTACTS)
             }
         }
 
         fun refreshCustomerMatch(rawPhone: String) {
             val phone = cleanSyrianPhone(rawPhone)
             val customer = if (phone.isBlank()) null else customerByPhone[phone]
+            val deviceContactName = if (phone.isBlank()) null else contactNameByPhone[phone]
             when {
                 phone.isBlank() -> {
                     customerMatchText.text = "سيظهر اسم الزبون المحفوظ عند إدخال الرقم"
@@ -1154,8 +1189,13 @@ class MainActivity : Activity() {
                     customerMatchText.setTextColor(C_BLUE)
                     addCustomerForPhone.visibility = View.GONE
                 }
+                deviceContactName != null -> {
+                    customerMatchText.text = "جهة الاتصال: $deviceContactName"
+                    customerMatchText.setTextColor(C_BLUE)
+                    addCustomerForPhone.visibility = View.GONE
+                }
                 isValidSyrianMobile(phone) -> {
-                    customerMatchText.text = "هذا الرقم غير محفوظ في دليل الزبائن"
+                    customerMatchText.text = "هذا الرقم غير محفوظ في سجل الهاتف"
                     customerMatchText.setTextColor(C_MUTED)
                     addCustomerForPhone.visibility = View.VISIBLE
                 }
@@ -1171,7 +1211,7 @@ class MainActivity : Activity() {
             // Read from the adapter's currently filtered row, not a parallel list
             // that can become misaligned when ArrayAdapter applies its own filtering.
             val selectedSuggestion = phoneSuggestionAdapter.getItem(position).orEmpty()
-            val selectedPhone = customerSuggestionPhone(selectedSuggestion)
+            val selectedPhone = cleanSyrianPhone(selectedSuggestion.substringBefore("  • ").trim())
             if (isValidSyrianMobile(selectedPhone)) {
                 applyingPhoneSuggestion = true
                 phoneInput.setText(selectedPhone, false)
@@ -2238,6 +2278,37 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun queryDeviceContacts(query: String, limit: Int): List<Pair<String, String>> {
+        val results = linkedMapOf<String, String>()
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI.buildUpon().appendPath(Uri.encode(query)).build()
+        val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+        contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext() && results.size < limit) {
+                val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
+                val number = if (numberIndex >= 0) cleanSyrianPhone(cursor.getString(numberIndex).orEmpty()) else ""
+                if (name.isNotBlank() && isValidSyrianMobile(number) && number.contains(query)) results.putIfAbsent(number, name)
+            }
+        }
+        return results.map { it.key to it.value }
+    }
+
+    private fun fillTransferFromPickedContact(data: Intent?) {
+        val uri = data?.data ?: return
+        runCatching {
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+            contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                check(cursor.moveToFirst()) { "لم يتم العثور على رقم الهاتف" }
+                val name = cursor.getString(0).orEmpty()
+                val phone = cleanSyrianPhone(cursor.getString(1).orEmpty())
+                check(isValidSyrianMobile(phone)) { "رقم الهاتف المحدد ليس رقماً سورياً صالحاً" }
+                pendingTransferPhone = phone
+                contactNameByPhone[phone] = name
+            } ?: error("تعذر قراءة جهة الاتصال")
+        }.onSuccess { showPage("transfer", remember = false); toast("تم اختيار جهة الاتصال") }
+            .onFailure { toast(it.message ?: "تعذر اختيار جهة الاتصال") }
+    }
     private fun savePickedContact(data: Intent?) {
         val uri = data?.data ?: return
         runCatching {
@@ -3116,7 +3187,9 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_PICK_CONTACT && resultCode == RESULT_OK) {
+        if (requestCode == REQ_PICK_TRANSFER_CONTACT && resultCode == RESULT_OK) {
+            fillTransferFromPickedContact(data)
+        } else if (requestCode == REQ_PICK_CONTACT && resultCode == RESULT_OK) {
             savePickedContact(data)
         } else if (requestCode == REQ_CREATE_CSV && resultCode == RESULT_OK && data?.data != null) {
             runCatching {
@@ -3136,6 +3209,11 @@ class MainActivity : Activity() {
                 toast("لم تمنح إذن الاتصال المباشر؛ سيتم فتح شاشة الاتصال كبديل")
                 action?.invoke()
             }
+        } else if (requestCode == REQ_READ_CONTACTS) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                showPage("transfer", remember = false)
+                toast("تم تفعيل البحث في سجل الأسماء")
+            } else toast("البحث التلقائي يحتاج إذن قراءة جهات الاتصال")
         } else if (requestCode == REQ_READ_PHONE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 availableSims = getAvailableSims(this)
