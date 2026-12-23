@@ -1233,7 +1233,7 @@ class MainActivity : Activity() {
         if (op == null) return ""
         val credentials = settings.credentialsFor(op.type.key)
         val template = when (op.type.key) {
-            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#" }.ifBlank { op.ussdTemplate.ifBlank { "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#" } }
+            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#" }.ifBlank { "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#" }.ifBlank { op.ussdTemplate.ifBlank { "*150*1*{C}*1*{AMOUNT}*{PHONE}*{PHONE}#" } }
             OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> op.ussdTemplate
         }
