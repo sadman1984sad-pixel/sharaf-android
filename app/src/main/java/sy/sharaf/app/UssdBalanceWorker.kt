@@ -122,7 +122,22 @@ object BalanceNotificationHelper {
         if (Build.VERSION.SDK_INT >= 26) BalanceNotificationApi26.prepare(context)
     }
 
+    @Suppress("DEPRECATION")
     fun show(context: Context, operatorKey: String, amount: Double, minimum: Double) {
-        if (Build.VERSION.SDK_INT >= 26) BalanceNotificationApi26.show(context, operatorKey, amount, minimum)
+        if (Build.VERSION.SDK_INT >= 26) {
+            BalanceNotificationApi26.show(context, operatorKey, amount, minimum)
+            return
+        }
+        // Android 4.x has no notification channels, but still supports system notifications.
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val carrier = if (operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
+        val notification = android.app.Notification.Builder(context)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle("تنبيه انخفاض رصيد $carrier")
+            .setContentText("الرصيد المتبقي ${formatPlainNumber(amount)} — وصل إلى الحد الأدنى ${formatPlainNumber(minimum)}")
+            .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .build()
+        manager.notify(if (operatorKey == OperatorType.MTN.key) 3101 else 3102, notification)
     }
 }
