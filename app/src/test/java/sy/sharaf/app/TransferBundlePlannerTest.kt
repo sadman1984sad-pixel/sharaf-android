@@ -36,7 +36,7 @@ class TransferBundlePlannerTest {
 
     @Test fun optionsIncludeEveryAvailableTransferCountThroughSix() {
         val options = planTransferBundleOptions(listOf(Denomination(10.0, 10.0), Denomination(20.0, 20.0)), 55.0)
-        assertEquals(listOf(2, 3, 4, 5, 6), options.map { it.denominations.size })
+        assertEquals(listOf(3, 4, 5, 6), options.map { it.denominations.size })
         assertTrue(options.all { it.plannedUnits >= 55.0 })
         assertTrue(options.all { it.difference >= 0.0 })
     }
