@@ -177,6 +177,30 @@ class ModelsTest {
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
+    @Test fun manuallyAddedDenominationsAreAvailableAndSortedForCarrier() {
+        val updated = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "mtn", "١٢٣٤", "١.٢٥")
+        val mtn = validateCatalog(updated).values.first { it.type.key == "mtn" }
+        val added = mtn.denominations.first { it.units == 1234.0 }
+        assertEquals(1.25, added.price, 0.0001)
+        assertEquals(mtn.denominations.map { it.units }.sorted(), mtn.denominations.map { it.units })
+    }
+
+    @Test fun duplicateManualDenominationIsRejectedEvenWithArabicDigits() {
+        val once = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "syriatel", "777", "800")
+        assertThrows(IllegalArgumentException::class.java) {
+            addDenominationToCatalog(once, "syriatel", "٧٧٧", "٨٠٠")
+        }
+    }
+
+    @Test fun manuallyAddedDenominationSurvivesRemoteCatalogRefresh() {
+        val local = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "mtn", "3333", "2.75")
+        val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":10,"price":0.09},{"units":15,"price":0.13}]}}}"""
+        val merged = validateCatalog(mergeRemoteDenominations(local, remote))
+        val mtn = merged.values.first { it.type.key == "mtn" }
+        assertEquals(2.75, mtn.denominations.first { it.units == 3333.0 }.price, 0.0001)
+        assert(mtn.denominations.any { it.units == 15.0 })
+    }
+
     @Test fun customerDirectoryNormalizesAndDeduplicatesByPhone() {
         val customers = addOrUpdateCustomer(
             addOrUpdateCustomer(emptyList(), "أحمد", "٠٩٤١٢٣٤٥٦٧"),
