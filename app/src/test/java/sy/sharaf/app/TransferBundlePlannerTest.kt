@@ -31,6 +31,23 @@ class TransferBundlePlannerTest {
         val plan = planTransferBundle(listOf(Denomination(1.92, 2.0), Denomination(2.88, 3.0)), 4.80)
         assertTrue(plan.exactMatch)
         assertEquals(4.80, plan.plannedUnits, 0.0001)
+        assertEquals(2, plan.denominations.size)
+    }
+
+    @Test fun planNeverUsesMoreThanThreeTransfers() {
+        val plan = planTransferBundle(listOf(Denomination(1.0, 1.0), Denomination(2.0, 2.0)), 5.0)
+        assertTrue(plan.exactMatch)
+        assertEquals(3, plan.denominations.size)
+        assertEquals(5.0, plan.plannedUnits, 0.0001)
+    }
+
+    @Test fun requestRequiringFourTransfersIsRejected() {
+        try {
+            planTransferBundle(listOf(Denomination(1.0, 1.0)), 4.0)
+            throw AssertionError("Expected four-step plan to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
     }
 
     @Test fun invalidTargetIsRejected() {
