@@ -69,6 +69,7 @@ private const val REQ_READ_CONTACTS = 4106
 private const val REQ_CREATE_BACKUP = 4108
 private const val REQ_RESTORE_BACKUP = 4109
 private const val REQ_BALANCE_PERMISSION = 4105
+private const val REQ_BALANCE_QUERY_CALL = 4110
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
 private var C_BG = Color.rgb(9, 13, 22)
@@ -1794,6 +1795,11 @@ class MainActivity : Activity() {
      */
     private fun startBalanceQuery(operatorKey: String, title: String, code: String, simId: String) {
         if (Build.VERSION.SDK_INT < 26) {
+            if (!checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)) {
+                pendingCall = { startBalanceQuery(operatorKey, title, code, simId) }
+                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_QUERY_CALL)
+                return
+            }
             runCatching { executeUssdCall(this, code, simId, directCallAllowed = true) }
                 .onSuccess {
                     toast("تم إرسال طلب الاستعلام. ستظهر نتيجة الشركة في نافذة USSD الخاصة بالهاتف؛ Android 4.4 لا يتيح إرجاع الرد تلقائياً إلى شرف.")
@@ -3415,6 +3421,14 @@ class MainActivity : Activity() {
             else {
                 toast("لم تمنح إذن الاتصال المباشر؛ سيتم فتح شاشة الاتصال كبديل")
                 action?.invoke()
+            }
+        } else if (requestCode == REQ_BALANCE_QUERY_CALL) {
+            val action = pendingCall
+            pendingCall = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                action?.invoke()
+            } else {
+                toast("يلزم منح إذن الاتصال لإرسال كود USSD. لم يتم تنفيذ الاستعلام.")
             }
         } else if (requestCode == REQ_READ_CONTACTS) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
