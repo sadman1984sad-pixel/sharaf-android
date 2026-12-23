@@ -285,6 +285,7 @@ fun buildUssdCode(
 }
 
 const val SYRIATEL_GIFT_BALANCE_CODE = "*1233#"
+const val SYRIATEL_ABILI_MENU_CODE = "*115#"
 
 /** Builds the three Syriatel dealer-service codes supplied by the app owner. */
 fun buildSyriatelServiceCode(action: String, credentials: OperatorCredentials, newPin: String = ""): String {
