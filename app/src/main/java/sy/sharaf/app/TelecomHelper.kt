@@ -63,7 +63,12 @@ fun executeUssdCall(
     val intent = Intent(action, Uri.parse("tel:$encodedCode")).apply {
         if (Build.VERSION.SDK_INT >= 23 && directCallAllowed && preferredSimId.isNotBlank()) {
             runCatching {
-                val selected = getAvailableSims(context).firstOrNull { it.id == preferredSimId }?.handle
+                val sims = getAvailableSims(context)
+                val selected = when (preferredSimId) {
+                    "slot:0" -> sims.getOrNull(0)?.handle
+                    "slot:1" -> sims.getOrNull(1)?.handle
+                    else -> sims.firstOrNull { it.id == preferredSimId }?.handle
+                }
                 if (selected != null) putExtra("android.telecom.extra.PHONE_ACCOUNT_HANDLE", selected as android.os.Parcelable)
             }
         }
