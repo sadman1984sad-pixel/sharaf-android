@@ -179,11 +179,15 @@ class LocalStorage(context: Context) {
     /** Returns true once when a balance enters the alert zone; suppresses repeated alerts until recovered. */
     fun shouldNotifyBalanceThreshold(operatorKey: String, amount: Double, minimumBalance: Double?): Boolean {
         require(operatorKey in setOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key))
-        if (minimumBalance == null || !minimumBalance.isFinite() || minimumBalance < 0.0 ||
-            !amount.isFinite() || amount < 0.0) return false
-
         val activeKey = "balance_alert_active.$operatorKey"
         val thresholdKey = "balance_alert_threshold.$operatorKey"
+        if (minimumBalance == null) {
+            prefs.edit().putBoolean(activeKey, false).remove(thresholdKey).commit()
+            return false
+        }
+        if (!minimumBalance.isFinite() || minimumBalance < 0.0 ||
+            !amount.isFinite() || amount < 0.0) return false
+
         val wasActive = prefs.getBoolean(activeKey, false)
         val previousThreshold = prefs.getString(thresholdKey, "")?.toDoubleOrNull()
 
