@@ -258,6 +258,7 @@ class MainActivity : Activity() {
             "سجل التحويلات والأرباح" to "history",
             "دليل الزبائن" to "customers",
             "أرصدة الشرائح" to "balances",
+            "أكواد الشبكات (سيريتل وMTN)" to "codes",
             "إعدادات التحويل والشركات" to "settings"
         )
         entries.forEach { (title, destination) ->
@@ -381,6 +382,7 @@ class MainActivity : Activity() {
             "settings" -> "الإعدادات"
             "customers" -> "دليل الزبائن"
             "balances" -> "أرصدة الشرائح"
+            "codes" -> "أكواد الشبكات"
             else -> "التحويل"
         }
         backButton.isEnabled = navigationStack.isNotEmpty() || page != "transfer"
@@ -391,6 +393,7 @@ class MainActivity : Activity() {
             "settings" -> renderSettings()
             "customers" -> renderCustomers()
             "balances" -> renderBalances()
+            "codes" -> renderNetworkCodes()
             else -> renderTransfer()
         }
     }
@@ -418,6 +421,51 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         navigateBack()
+    }
+
+
+    private fun renderNetworkCodes() {
+        pageBody.addView(text("مرجع أكواد الشبكات", 24f, C_TEXT, true), matchWrap())
+        pageBody.addView(text("اختر الشركة ثم التصنيف. اضغط على الكود لنسخه أو زر الاتصال لفتحه.", 17f, C_MUTED, false), matchWrap())
+        val data = [["سيريتل","الرقم والرمز السري وتحويل الرصيد",[["*150*50#","كود الشريحة لتعبئة الرصيد عند عدم معرفة الرقم"],["*125#","معرفة الرمز السري لتحويل الرصيد"],["*181#","تحويل الرصيد بين الخطوط"],["*1233#","إهداء الرصيد والباقات والخدمات لرقم سيريتل آخر مجاناً"],["*199#","أسعار فئات الشحن قبل الضرائب وبعدها"],["*155#","معرفة تعرفة دقيقة الاتصال"]]],["سيريتل","الرصيد والفواتير والاستهلاك",[["*100#","كشف الرصيد"],["*101#","الفواتير والاستهلاك الجاري ورصيد الباقات"],["*102#","رصيد الميغات في شريحة السيرف الفاتورة"]]],["سيريتل","إدارة الخط والخصوصية والاتصال",[["*159#","الأرقام المسجلة باسمك، قفل أو إلغاء شريحة، وإعادة تفعيل الخط في مرحلة السماح"],["*111#","الخدمات الشاملة: الكاشف الدائم، رمز PUK، سنة صلاحية، التجوال الدولي، حاكيني على حسابي"],["*128#","خدمة سنة صلاحية مباشرة"],["*110*الرقم#","الرجاء الاتصال بي عند نفاد الرصيد"],["*188#","خدمة كفيها عالحساب (ويُتداول أيضاً *118# في قوائم أقدم)"],["*1557#","حظر الأرقام المزعجة (ويظهر أيضاً *157# لخدمة ستوب في بعض القوائم)"],["*1250#","إيقاف خط المكالمات الفاتورة مؤقتاً"],["*171#","خدمة رقمي الجديد لإعلام المتصلين برسالة تتضمن رقمك الجديد"]]],["سيريتل","الإنترنت والباقات",[["*055#","تفعيل أو إلغاء 4G سوبر سيرف"],["*103#","تفعيل 2G لخطوط السيرف"],["*113#","قائمة باقات سيرف والرسائل"],["*070#","باقات الإنترنت الليلية وExtreme"],["*606#","باقات منوعة"],["*666#","باقات صبايا"],["*555#","خدمة شببلينك للطلاب"],["*444#","عروض حماة الديار"],["*999#","عروض منوعة"]]],["سيريتل","التجوال والخدمات الإضافية والتصريح",[["*151#","التجوال الدولي"],["*1333#","رنة بغنية (أو *183#)"],["*1111#","استبدال نقاط برنامج شكراً"],["*580#","بوابة تطبيقات سيريتل وأقرب إليك"],["*134#","التصريح عن الجوال"],["*3040#","خدمات الكاش ودفع الفواتير"],["*9884#","خدمات البطاقة الذكية العائلية"]]],["MTN","الرقم والرمز السري وتحويل الرصيد",[["*124#","معرفة رقم خطك"],["*125#","معرفة الرمز السري لتحويل الرصيد"],["*181#","تحويل الرصيد من خط لآخر: اختيار تحويل الليرات ثم رقم المستلم والمبلغ والتأكيد"],["*112#","معرفة كلفة الاتصال"]]],["MTN","الرصيد والفواتير والاستهلاك",[["*100#","معرفة الرصيد"],["*100*1#","رصيد باقة الرسائل"],["*100*3#","رصيد باقة الإنترنت"],["*180#","رصيد الدقائق المجانية"],["*101#","معرفة الفاتورة"]]],["MTN","إدارة الخط والخصوصية والاتصال",[["*159#","الأرقام المسجلة باسمك وإيقافها أو إلغائها"],["*144*الرقم#","خدمة اتصل بي"],["*9#","خدمة حاكيني على حسابي"],["*363#","حجب الأرقام المزعجة"],["*365#","خدمة سنة صلاحية"]]],["MTN","الإنترنت والباقات",[["*062#","تفعيل 4G"],["*103#","التحكم بخطوط سبيد"],["*080#","باقات كوول واليوتيوب والألعاب"],["*012#","باقات السهر"],["*120#","شراء بطاقات إنترنت"],["*228#","قوائم الباقات والخدمات الشاملة"],["*666#","قوائم الباقات والخدمات الشاملة"],["*111#","قوائم الباقات والخدمات الشاملة"]]],["MTN","التجوال والدفع والتصريح",[["*123#","التجوال"],["*2021#","الدفع الإلكتروني عبر MTN كاش"],["*134#","معرفة حالة الجهاز على الشبكة"],["*135#","التصريح عن جهاز يحتاج جمركة"]]]]
+        val provider = spinner(listOf("سيريتل Syriatel", "MTN"))
+        provider.minimumHeight = dp(58)
+        pageBody.addView(label("الشركة"))
+        pageBody.addView(provider, matchWrap())
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageBody.addView(content, matchWrap())
+        fun showGroups(network: String) {
+            content.removeAllViews()
+            data.filter { it[0] == network }.forEach { group ->
+                content.addView(text(group[1], 20f, C_BLUE, true), matchWrap())
+                @Suppress("UNCHECKED_CAST")
+                (group[2] as List<List<String>>).forEach { item ->
+                    val code = item[0]
+                    val description = item[1]
+                    val card = cardColumn()
+                    card.addView(text(code, 24f, C_TEXT, true), matchWrap())
+                    card.addView(text(description, 17f, C_MUTED, false), matchWrap())
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    actions.addView(button("نسخ الكود") {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("USSD", code))
+                        toast("تم نسخ " + code)
+                    }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(5) })
+                    actions.addView(button("فتح الاتصال") {
+                        confirmAndOpenDialer("تشغيل " + code, code)
+                    }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(5) })
+                    card.addView(actions, matchWrap())
+                    content.addView(card, matchWrap())
+                }
+            }
+        }
+        showGroups("سيريتل")
+        provider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                showGroups(if (position == 0) "سيريتل" else "MTN")
+            }
+        }
     }
 
     private fun renderTransfer() {
@@ -2384,12 +2432,12 @@ class MainActivity : Activity() {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
-        textSize = 15f
+        textSize = 19f
         this.inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(C_PANEL, 10)
         setRtlCompat(this, false)
-        minHeight = dp(46)
+        minHeight = dp(58)
     }
 
     private fun spinner(entries: List<String>): Spinner = Spinner(this).apply {
@@ -2415,12 +2463,12 @@ class MainActivity : Activity() {
     private fun button(value: String, action: () -> Unit): Button = Button(this).apply {
         setText(value)
         isAllCaps = false
-        textSize = 13f
+        textSize = 17f
         setTextColor(Color.WHITE)
         background = rounded(C_RAISED, 12)
         setOnClickListener { action() }
         setSoundEffectsEnabled(!settings.silentMode)
-        minHeight = dp(44)
+        minHeight = dp(56)
         setPadding(dp(8), dp(4), dp(8), dp(4))
     }
 
