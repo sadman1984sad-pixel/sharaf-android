@@ -1833,7 +1833,9 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
-            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
+            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT < 26) {
+                toast("الفحص التلقائي لرد USSD غير مدعوم على هذا الإصدار. استخدم الفحص اليدوي من بطاقة كل شريحة.")
+            } else if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
                 checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
                 pendingBalanceAutoEnable = true
                 requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
