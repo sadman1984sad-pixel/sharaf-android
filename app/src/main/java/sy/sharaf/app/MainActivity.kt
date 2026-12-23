@@ -29,6 +29,7 @@ import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
@@ -61,13 +62,13 @@ private const val REQ_PICK_CONTACT = 4104
 private const val REQ_BALANCE_PERMISSION = 4105
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
-private val C_BG = Color.rgb(9, 13, 22)
-private val C_PANEL = Color.rgb(20, 28, 43)
-private val C_RAISED = Color.rgb(27, 39, 58)
-private val C_TEXT = Color.rgb(220, 228, 242)
-private val C_MUTED = Color.rgb(154, 169, 192)
-private val C_BLUE = Color.rgb(190, 105, 255)
-private val C_PURPLE = Color.rgb(151, 55, 245)
+private var C_BG = Color.rgb(9, 13, 22)
+private var C_PANEL = Color.rgb(20, 28, 43)
+private var C_RAISED = Color.rgb(27, 39, 58)
+private var C_TEXT = Color.rgb(220, 228, 242)
+private var C_MUTED = Color.rgb(154, 169, 192)
+private var C_BLUE = Color.rgb(190, 105, 255)
+private var C_PURPLE = Color.rgb(151, 55, 245)
 private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
 private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -110,6 +111,7 @@ class MainActivity : Activity() {
         }
         storage = LocalStorage(this)
         settings = storage.loadSettings()
+        applyThemePalette(settings.darkMode)
         catalogJson = storage.loadCatalogJson()
         operators = runCatching { validateCatalog(catalogJson) }
             .getOrElse { validateCatalog(DEFAULT_CATALOG_JSON) }
@@ -148,7 +150,7 @@ class MainActivity : Activity() {
         }
         // The launcher and splash deliberately use the exact same artwork.
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_sharaf_icon)
+            setImageResource(R.drawable.ic_sharaf_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "شرف لتحويل الاتصالات"
         }
@@ -164,6 +166,15 @@ class MainActivity : Activity() {
             setShadowLayer(dp(8).toFloat(), 0f, 0f, C_PURPLE)
             setPadding(dp(8), dp(10), dp(8), dp(18))
         }
+        splash.addView(text("شرف", 30f, Color.rgb(236, 226, 248), true).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, C_PURPLE)
+            setPadding(0, dp(2), 0, dp(2))
+        }, LinearLayout.LayoutParams(-1, -2))
+        splash.addView(text("لتحويل الرصيد", 18f, Color.rgb(190, 105, 255), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(10))
+        }, LinearLayout.LayoutParams(-1, -2))
         splash.addView(slogan, LinearLayout.LayoutParams(-1, -2))
         val versionName = runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
@@ -196,6 +207,19 @@ class MainActivity : Activity() {
         backButton = navButton("رجوع") { navigateBack() }
         bar.addView(backButton, LinearLayout.LayoutParams(dp(72), dp(40)).apply { leftMargin = dp(8) })
         root.addView(bar)
+
+        val appearanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(2), dp(12), dp(8))
+        }
+        appearanceRow.addView(navButton(if (settings.silentMode) "الصامت: مفعّل" else "الصامت: متوقف") {
+            toggleSilentMode()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
+        appearanceRow.addView(navButton(if (settings.darkMode) "المظهر: داكن" else "المظهر: فاتح") {
+            toggleDarkMode()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
+        root.addView(appearanceRow)
 
         val divider = View(this).apply { setBackgroundColor(C_RAISED) }
         root.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
@@ -234,6 +258,7 @@ class MainActivity : Activity() {
             "سجل التحويلات والأرباح" to "history",
             "دليل الزبائن" to "customers",
             "أرصدة الشرائح" to "balances",
+            "أكواد الشبكات (سيريتل وMTN)" to "codes",
             "إعدادات التحويل والشركات" to "settings"
         )
         entries.forEach { (title, destination) ->
@@ -242,6 +267,24 @@ class MainActivity : Activity() {
                 showPage(destination)
             }, matchWrap())
         }
+        panel.addView(separator())
+        panel.addView(text("أكواد سيريتل", 15f, C_BLUE, true))
+        panel.addView(button("معرفة رصيد الوحدات") {
+            drawer.dismiss()
+            runSyriatelShortcut("balance")
+        }, matchWrap())
+        panel.addView(button("تغيير الرمز السري لخط سيريتل") {
+            drawer.dismiss()
+            promptSyriatelPinChange()
+        }, matchWrap())
+        panel.addView(button("قائمة خدمات عبيلي") {
+            drawer.dismiss()
+            confirmAndOpenDialer("قائمة خدمات عبيلي", SYRIATEL_ABILI_MENU_CODE)
+        }, matchWrap())
+        panel.addView(button("إهداء الرصيد — إهداء الباقات") {
+            drawer.dismiss()
+            confirmAndOpenDialer("إهداء الرصيد", SYRIATEL_GIFT_BALANCE_CODE)
+        }, matchWrap())
         panel.addView(separator())
         panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
         drawer = PopupWindow(panel, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
@@ -252,6 +295,64 @@ class MainActivity : Activity() {
             })
             if (Build.VERSION.SDK_INT >= 21) elevation = dp(12).toFloat()
             showAtLocation(root, Gravity.TOP or Gravity.RIGHT, dp(8), dp(8))
+        }
+    }
+
+    private fun applyThemePalette(dark: Boolean) {
+        if (dark) {
+            C_BG = Color.rgb(9, 7, 17)
+            C_PANEL = Color.rgb(24, 17, 36)
+            C_RAISED = Color.rgb(48, 35, 65)
+            C_TEXT = Color.rgb(238, 231, 247)
+            C_MUTED = Color.rgb(174, 160, 194)
+            C_BLUE = Color.rgb(205, 151, 255)
+            C_PURPLE = Color.rgb(145, 64, 220)
+        } else {
+            C_BG = Color.rgb(247, 244, 251)
+            C_PANEL = Color.rgb(255, 255, 255)
+            C_RAISED = Color.rgb(224, 213, 237)
+            C_TEXT = Color.rgb(40, 29, 52)
+            C_MUTED = Color.rgb(111, 96, 128)
+            C_BLUE = Color.rgb(126, 54, 178)
+            C_PURPLE = Color.rgb(103, 39, 151)
+        }
+        if (Build.VERSION.SDK_INT >= 21) runCatching {
+            window.statusBarColor = C_BG
+            window.navigationBarColor = C_BG
+        }
+    }
+
+    private fun persistUiSettings(updated: AppSettings): Boolean {
+        val saved = storage.saveSettings(updated)
+        val restored = storage.loadSettings()
+        val verified = saved &&
+            restored.darkMode == updated.darkMode &&
+            restored.silentMode == updated.silentMode &&
+            restored.autoFillDenomination == updated.autoFillDenomination
+        if (verified) {
+            settings = restored
+            return true
+        }
+        toast("تعذر حفظ إعدادات الواجهة والتحقق منها")
+        return false
+    }
+
+    private fun toggleSilentMode() {
+        val updated = settings.copy(silentMode = !settings.silentMode)
+        if (persistUiSettings(updated)) {
+            val page = currentPage.ifBlank { "transfer" }
+            buildShell()
+            showPage(page, remember = false)
+        }
+    }
+
+    private fun toggleDarkMode() {
+        val updated = settings.copy(darkMode = !settings.darkMode)
+        if (persistUiSettings(updated)) {
+            applyThemePalette(settings.darkMode)
+            val page = currentPage.ifBlank { "transfer" }
+            buildShell()
+            showPage(page, remember = false)
         }
     }
 
@@ -281,6 +382,7 @@ class MainActivity : Activity() {
             "settings" -> "الإعدادات"
             "customers" -> "دليل الزبائن"
             "balances" -> "أرصدة الشرائح"
+            "codes" -> "أكواد الشبكات"
             else -> "التحويل"
         }
         backButton.isEnabled = navigationStack.isNotEmpty() || page != "transfer"
@@ -291,6 +393,7 @@ class MainActivity : Activity() {
             "settings" -> renderSettings()
             "customers" -> renderCustomers()
             "balances" -> renderBalances()
+            "codes" -> renderNetworkCodes()
             else -> renderTransfer()
         }
     }
@@ -320,6 +423,131 @@ class MainActivity : Activity() {
         navigateBack()
     }
 
+
+    private fun renderNetworkCodes() {
+        pageBody.addView(text("مرجع أكواد الشبكات", 24f, C_TEXT, true), matchWrap())
+        pageBody.addView(text("اختر الشركة ثم التصنيف. اضغط على الكود لنسخه أو زر الاتصال لفتحه.", 17f, C_MUTED, false), matchWrap())
+        val data = listOf(
+            listOf("سيريتل", "الرقم والرمز السري وتحويل الرصيد", listOf(
+                listOf("*150*50#", "كود الشريحة لتعبئة الرصيد عند عدم معرفة الرقم"),
+                listOf("*125#", "معرفة الرمز السري لتحويل الرصيد"),
+                listOf("*181#", "تحويل الرصيد بين الخطوط"),
+                listOf("*1233#", "إهداء الرصيد والباقات والخدمات لرقم سيريتل آخر مجاناً"),
+                listOf("*199#", "أسعار فئات الشحن قبل الضرائب وبعدها"),
+                listOf("*155#", "معرفة تعرفة دقيقة الاتصال")
+            )),
+            listOf("سيريتل", "الرصيد والفواتير والاستهلاك", listOf(
+                listOf("*100#", "كشف الرصيد"),
+                listOf("*101#", "الفواتير والاستهلاك الجاري ورصيد الباقات"),
+                listOf("*102#", "رصيد الميغات في شريحة السيرف الفاتورة")
+            )),
+            listOf("سيريتل", "إدارة الخط والخصوصية والاتصال", listOf(
+                listOf("*159#", "الأرقام المسجلة باسمك، قفل أو إلغاء شريحة، وإعادة تفعيل الخط في مرحلة السماح"),
+                listOf("*111#", "الخدمات الشاملة: الكاشف الدائم، رمز PUK، سنة صلاحية، التجوال الدولي، حاكيني على حسابي"),
+                listOf("*128#", "خدمة سنة صلاحية مباشرة"),
+                listOf("*110*الرقم#", "الرجاء الاتصال بي عند نفاد الرصيد"),
+                listOf("*188#", "خدمة كفيها عالحساب (ويُتداول أيضاً *118# في قوائم أقدم)"),
+                listOf("*1557#", "حظر الأرقام المزعجة (ويظهر أيضاً *157# لخدمة ستوب في بعض القوائم)"),
+                listOf("*1250#", "إيقاف خط المكالمات الفاتورة مؤقتاً"),
+                listOf("*171#", "خدمة رقمي الجديد لإعلام المتصلين برسالة تتضمن رقمك الجديد")
+            )),
+            listOf("سيريتل", "الإنترنت والباقات", listOf(
+                listOf("*055#", "تفعيل أو إلغاء 4G سوبر سيرف"),
+                listOf("*103#", "تفعيل 2G لخطوط السيرف"),
+                listOf("*113#", "قائمة باقات سيرف والرسائل"),
+                listOf("*070#", "باقات الإنترنت الليلية وExtreme"),
+                listOf("*606#", "باقات منوعة"),
+                listOf("*666#", "باقات صبايا"),
+                listOf("*555#", "خدمة شببلينك للطلاب"),
+                listOf("*444#", "عروض حماة الديار"),
+                listOf("*999#", "عروض منوعة")
+            )),
+            listOf("سيريتل", "التجوال والخدمات الإضافية والتصريح", listOf(
+                listOf("*151#", "التجوال الدولي"),
+                listOf("*1333#", "رنة بغنية (أو *183#)"),
+                listOf("*1111#", "استبدال نقاط برنامج شكراً"),
+                listOf("*580#", "بوابة تطبيقات سيريتل وأقرب إليك"),
+                listOf("*134#", "التصريح عن الجوال"),
+                listOf("*3040#", "خدمات الكاش ودفع الفواتير"),
+                listOf("*9884#", "خدمات البطاقة الذكية العائلية")
+            )),
+            listOf("MTN", "الرقم والرمز السري وتحويل الرصيد", listOf(
+                listOf("*124#", "معرفة رقم خطك"),
+                listOf("*125#", "معرفة الرمز السري لتحويل الرصيد"),
+                listOf("*181#", "تحويل الرصيد من خط لآخر: اختيار تحويل الليرات ثم رقم المستلم والمبلغ والتأكيد"),
+                listOf("*112#", "معرفة كلفة الاتصال")
+            )),
+            listOf("MTN", "الرصيد والفواتير والاستهلاك", listOf(
+                listOf("*100#", "معرفة الرصيد"),
+                listOf("*100*1#", "رصيد باقة الرسائل"),
+                listOf("*100*3#", "رصيد باقة الإنترنت"),
+                listOf("*180#", "رصيد الدقائق المجانية"),
+                listOf("*101#", "معرفة الفاتورة")
+            )),
+            listOf("MTN", "إدارة الخط والخصوصية والاتصال", listOf(
+                listOf("*159#", "الأرقام المسجلة باسمك وإيقافها أو إلغائها"),
+                listOf("*144*الرقم#", "خدمة اتصل بي"),
+                listOf("*9#", "خدمة حاكيني على حسابي"),
+                listOf("*363#", "حجب الأرقام المزعجة"),
+                listOf("*365#", "خدمة سنة صلاحية")
+            )),
+            listOf("MTN", "الإنترنت والباقات", listOf(
+                listOf("*062#", "تفعيل 4G"),
+                listOf("*103#", "التحكم بخطوط سبيد"),
+                listOf("*080#", "باقات كوول واليوتيوب والألعاب"),
+                listOf("*012#", "باقات السهر"),
+                listOf("*120#", "شراء بطاقات إنترنت"),
+                listOf("*228#", "قوائم الباقات والخدمات الشاملة"),
+                listOf("*666#", "قوائم الباقات والخدمات الشاملة"),
+                listOf("*111#", "قوائم الباقات والخدمات الشاملة")
+            )),
+            listOf("MTN", "التجوال والدفع والتصريح", listOf(
+                listOf("*123#", "التجوال"),
+                listOf("*2021#", "الدفع الإلكتروني عبر MTN كاش"),
+                listOf("*134#", "معرفة حالة الجهاز على الشبكة"),
+                listOf("*135#", "التصريح عن جهاز يحتاج جمركة")
+            ))
+        )
+        val provider = spinner(listOf("سيريتل Syriatel", "MTN"))
+        provider.minimumHeight = dp(58)
+        pageBody.addView(label("الشركة"))
+        pageBody.addView(provider, matchWrap())
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pageBody.addView(content, matchWrap())
+        fun showGroups(network: String) {
+            content.removeAllViews()
+            data.filter { it[0] == network }.forEach { group ->
+                content.addView(text(group[1] as String, 20f, C_BLUE, true), matchWrap())
+                @Suppress("UNCHECKED_CAST")
+                (group[2] as List<List<String>>).forEach { item ->
+                    val code = item[0]
+                    val description = item[1]
+                    val card = cardColumn()
+                    card.addView(text(code, 24f, C_TEXT, true), matchWrap())
+                    card.addView(text(description, 17f, C_MUTED, false), matchWrap())
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    actions.addView(button("نسخ الكود") {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("USSD", code))
+                        toast("تم نسخ " + code)
+                    }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(5) })
+                    actions.addView(button("فتح الاتصال") {
+                        confirmAndOpenDialer("تشغيل " + code, code)
+                    }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(5) })
+                    card.addView(actions, matchWrap())
+                    content.addView(card, matchWrap())
+                }
+            }
+        }
+        showGroups("سيريتل")
+        provider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                showGroups(if (position == 0) "سيريتل" else "MTN")
+            }
+        }
+    }
+
     private fun renderTransfer() {
         pageBody.addView(text("التحويل السريع", 18f, C_TEXT, true))
         pageBody.addView(label("رقم الهاتف"))
@@ -347,22 +575,60 @@ class MainActivity : Activity() {
         val opSpinner = spinner(opEntries.map { it.name })
         pageBody.addView(opSpinner, matchWrap())
 
-        pageBody.addView(label("الرصيد"))
-        val denomSpinner = spinner(emptyList())
-        pageBody.addView(denomSpinner, matchWrap())
-
-        val priceCard = cardColumn()
-        priceCard.addView(text("السعر النهائي بعد الربح", 14f, C_MUTED, true))
-        val priceText = text("اختر الشركة وفئة الرصيد", 25f, C_BLUE, true)
-        priceCard.addView(priceText)
-        val breakdown = text("يُحسب السعر تلقائياً وفق إعداداتك", 12f, C_MUTED, false)
-        priceCard.addView(breakdown)
-        pageBody.addView(priceCard)
-
-        pageBody.addView(label("الكمية الإجمالية المطلوبة (وحدات)"))
-        val bundleTargetInput = edit("مثال: 100", false,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val bundleTargetInput = edit("مثال: 2000", false,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
+            textSize = 20f
+            minHeight = dp(56)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+        }
+        pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
         pageBody.addView(bundleTargetInput, matchWrap())
+        pageBody.addView(text(
+            "أدخل كامل الكمية المطلوبة؛ سيعرض شرف بدائل من تحويلة إلى ست تحويلات، مع اختيار المجموع المطابق أو الأقرب الأعلى.",
+            11f, C_MUTED, false
+        ), matchWrap())
+
+        val autoFillSwitch = CheckBox(this).apply {
+            text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
+            textSize = 13f
+            setTextColor(C_TEXT)
+            isChecked = settings.autoFillDenomination
+            setPadding(0, dp(4), 0, dp(4))
+            setSoundEffectsEnabled(!settings.silentMode)
+        }
+        pageBody.addView(autoFillSwitch, matchWrap())
+        val balancePriceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val balanceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(C_PANEL, 12)
+        }
+        balanceColumn.addView(label("الرصيد / الفئة"))
+        val denomSpinner = spinner(emptyList())
+        balanceColumn.addView(denomSpinner, matchWrap())
+        val priceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(C_PANEL, 12)
+        }
+        priceColumn.addView(label("السعر النهائي"))
+        val balanceText = text("—", 22f, C_TEXT, true)
+        balanceColumn.addView(balanceText)
+        val priceText = text("—", 22f, C_BLUE, true)
+        priceColumn.addView(priceText)
+        val breakdown = text("يُحسب وفق إعداداتك", 10f, C_MUTED, false)
+        priceColumn.addView(breakdown)
+        balancePriceRow.addView(balanceColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            rightMargin = dp(4)
+        })
+        balancePriceRow.addView(priceColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            leftMargin = dp(4)
+        })
+        pageBody.addView(balancePriceRow, matchWrap())
 
         pageBody.addView(label("كود التحويل الكامل — للعرض أمام البائع"))
         val codePreview = TextView(this).apply {
@@ -403,8 +669,11 @@ class MainActivity : Activity() {
             } else if (target == null || !target.isFinite() || target <= 0.0) {
                 toast("أدخل الكمية الإجمالية المطلوبة")
             } else {
-                runCatching { planTransferBundle(op.denominations, target) }
-                    .onSuccess { plan -> showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim()) }
+                runCatching { planTransferBundleOptions(op.denominations, target) }
+                    .onSuccess { plans ->
+                        if (plans.isEmpty()) toast("لا يمكن تكوين المبلغ المطلوب بست تحويلات أو أقل")
+                        else showBundleOptionsDialog(phone, op, plans, notesInput.text.toString().trim())
+                    }
                     .onFailure { toast(it.message ?: "تعذر إعداد خطة التحويل") }
             }
         }, matchWrap())
@@ -484,17 +753,24 @@ class MainActivity : Activity() {
                 else -> generatedCode
             }
             if (selected == null) {
-                priceText.text = "اختر الشركة وفئة الرصيد"
-                breakdown.text = "يُحسب السعر تلقائياً وفق إعداداتك"
+                balanceText.text = "—"
+                priceText.text = "—"
+                breakdown.text = "اختر الشركة أولاً"
             } else if (denomSpinner.selectedItemPosition <= 0 || denom == null) {
+                balanceText.text = "—"
                 priceText.text = "—"
                 breakdown.text = selected.name + " • اختر فئة الرصيد"
+            } else if (!autoFillSwitch.isChecked) {
+                balanceText.text = "—"
+                priceText.text = "—"
+                breakdown.text = "التعبئة التلقائية متوقفة"
             } else {
                 val price = calculatePrice(selected, denom)
+                balanceText.text = denom.formatUnits()
                 priceText.text = price?.third?.let { formatPlainNumber(it) + " ل.س" }
                     ?: "أدخل سعر الصرف في الإعدادات"
                 breakdown.text = if (price == null) "تعذر حساب السعر" else
-                    "التكلفة: " + formatPlainNumber(price.first) + " • الربح: " + formatPlainNumber(price.second) + " ل.س"
+                    "التكلفة: " + formatPlainNumber(price.first) + " • الربح: " + formatPlainNumber(price.second)
             }
         }
 
@@ -550,6 +826,19 @@ class MainActivity : Activity() {
             }
         }
 
+        autoFillSwitch.setOnCheckedChangeListener { _, checked ->
+            if (settings.autoFillDenomination != checked) {
+                if (persistUiSettings(settings.copy(autoFillDenomination = checked))) refreshPreview()
+                else {
+                    autoFillSwitch.setOnCheckedChangeListener(null)
+                    autoFillSwitch.isChecked = settings.autoFillDenomination
+                    autoFillSwitch.setOnCheckedChangeListener { _, value ->
+                        if (persistUiSettings(settings.copy(autoFillDenomination = value))) refreshPreview()
+                    }
+                }
+            } else refreshPreview()
+        }
+
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -575,16 +864,31 @@ class MainActivity : Activity() {
 
     private fun buildCode(op: OperatorData?, phone: String, denom: Denomination?): String {
         if (op == null) return ""
-        // Carrier-published interactive transfer menus are safe fallbacks when a reseller template is not configured.
+        val credentials = settings.credentialsFor(op.type.key)
         val template = when (op.type.key) {
-            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*1233#" }
+            OperatorType.SYRIATEL.key -> settings.syriatelTemplate.ifBlank { "*150*1*{C}*1*{AMOUNT}*{D}*{D}*1#" }.ifBlank { op.ussdTemplate.ifBlank { "*150*1*{C}*1*{AMOUNT}*{D}*{D}*1#" } }
             OperatorType.MTN.key -> settings.mtnTemplate.ifBlank { "*150*{PIN}*{PHONE}*{AMOUNT}#" }
             else -> op.ussdTemplate
         }
-        val credentials = settings.credentialsFor(op.type.key)
         if (op.type.key == OperatorType.MTN.key && credentials.pin.isBlank()) return ""
-        return buildUssdCode(template, phone, denom, credentials.pin, credentials.binCode,
-            credentials.distributorCode, credentials.distributorPassword)
+        val requiredValues = mapOf(
+            "{PHONE}" to phone,
+            "{AMOUNT}" to (denom?.formatUnits() ?: ""),
+            "{PIN}" to credentials.pin,
+            "{BIN}" to credentials.binCode,
+            "{DISTRIBUTOR}" to credentials.distributorCode,
+            "{PASSWORD}" to credentials.distributorPassword,
+            "{B}" to credentials.serviceB,
+            "{C}" to credentials.serviceC,
+            "{D}" to credentials.serviceD,
+            "{E}" to credentials.serviceE
+        )
+        if (requiredValues.any { (placeholder, value) -> template.contains(placeholder) && value.isBlank() }) return ""
+        return buildUssdCode(
+            template, phone, denom, credentials.pin, credentials.binCode,
+            credentials.distributorCode, credentials.distributorPassword,
+            credentials.serviceB, credentials.serviceC, credentials.serviceD, credentials.serviceE
+        )
     }
 
     private fun calculatePrice(op: OperatorData, denom: Denomination): Triple<Double, Double, Double>? =
@@ -616,98 +920,299 @@ class MainActivity : Activity() {
         } else action()
     }
 
-    private fun showBundlePlanDialog(phone: String, op: OperatorData, plan: TransferBundlePlan, note: String) {
-        val lines = plan.denominations.mapIndexed { index, denomination ->
-            "${index + 1}. ${denomination.formatUnits()} وحدة"
-        }
-        val prices = plan.denominations.map { calculatePrice(op, it)?.third }
-        val priceLabel = if (prices.all { it != null }) {
-            "${formatPlainNumber(prices.filterNotNull().sum())} ل.س"
-        } else "غير محسوب"
-        val heading = if (plan.exactMatch) "تطابق كامل مع الكمية المطلوبة" else
-            "لا يوجد تطابق؛ هذا أقرب بديل أعلى"
-        val details = buildString {
-            append(heading)
-            append("\nالمطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة")
-            append("\nالمجموع المقترح: ${formatPlainNumber(plan.plannedUnits)} وحدة")
-            if (!plan.exactMatch) append("\nالزيادة: ${formatPlainNumber(plan.difference)} وحدة")
-            append("\nعدد العمليات: ${plan.denominations.size}")
-            append("\n\n")
-            append(lines.joinToString("\n"))
-            append("\n\nإجمالي السعر التقديري: $priceLabel")
-            append("\n\nستُنفّذ كل عملية على حدة. لن ننتقل إلى التالية إلا بعد تأكيد نجاح الحالية.")
-        }
+    private fun showBundleOptionsDialog(
+        phone: String,
+        op: OperatorData,
+        plans: List<TransferBundlePlan>,
+        note: String
+    ) {
+        val labels = plans.map { plan ->
+            val count = plan.denominations.size
+            val match = if (plan.exactMatch) "مطابق" else "زيادة ${formatPlainNumber(plan.difference)}"
+            "$count تحويلات • ${formatPlainNumber(plan.plannedUnits)} وحدة • $match"
+        }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("خطة تقسيم الرصيد")
-            .setMessage(details)
-            .setNegativeButton("إلغاء", null)
-            .setPositiveButton("موافقة وبدء التحويلات") { _, _ ->
-                launchBundleStep(phone, op, plan.denominations, 0, note)
+            .setTitle("اختر طريقة تقسيم الرصيد")
+            .setItems(labels) { _, which ->
+                val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${(1000..9999).random()}"
+                showBundlePlanDialog(phone, op, plans[which], note, bundleTag)
             }
+            .setNegativeButton("إلغاء", null)
             .show()
     }
+
+    private fun bundleStepRecord(bundleTag: String, index: Int, total: Int): TransferRecord? {
+        val marker = "BUNDLE_STEP_${index + 1}_OF_$total"
+        return records.firstOrNull { it.note.contains(bundleTag) && it.note.contains(marker) }
+    }
+
+    private fun bundleStepNote(note: String, bundleTag: String, index: Int, total: Int): String =
+        listOf(note, bundleTag, "BUNDLE_STEP_${index + 1}_OF_$total")
+            .filter { it.isNotBlank() }.joinToString(" • ")
+
+    private fun setBundleRecordStatus(recordId: Long, status: TransferStatus) {
+        records = records.map { if (it.id == recordId) it.copy(status = status) else it }
+        storage.saveRecords(records)
+    }
+
+    private fun showBundleReport(
+        phone: String,
+        op: OperatorData,
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String
+    ) {
+        val latest = plan.denominations.indices.mapNotNull { bundleStepRecord(bundleTag, it, plan.denominations.size) }
+        val succeeded = latest.filter { it.status == TransferStatus.SUCCEEDED }
+        val failed = latest.filter { it.status == TransferStatus.FAILED }
+        val pending = latest.filter { it.status == TransferStatus.PENDING }
+        val notStarted = plan.denominations.size - latest.size
+        val transferredUnits = succeeded.sumOf { it.units }
+        val transferredPrice = succeeded.sumOf { it.finalPriceSyp }
+        val report = buildString {
+            append("تقرير التحويلات")
+            append("\nالشركة: ${op.name} • الزبون: $phone")
+            append("\nالمطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة")
+            append("\nالمخطط: ${formatPlainNumber(plan.plannedUnits)} وحدة من ${plan.denominations.size} عمليات")
+            append("\n\nناجحة: ${succeeded.size}")
+            append("\nفاشلة: ${failed.size}")
+            append("\nبانتظار التأكيد: ${pending.size}")
+            append("\nلم تبدأ: $notStarted")
+            append("\n\nالرصيد المحوّل بنجاح: ${formatPlainNumber(transferredUnits)} وحدة")
+            append("\nقيمة التحويلات الناجحة: ${formatPlainNumber(transferredPrice)} ل.س")
+            append("\nالمتبقي من الخطة: ${plan.denominations.size - succeeded.size} عملية")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (succeeded.size == plan.denominations.size) "اكتملت جميع التحويلات" else "ملخص حالة التحويلات")
+            .setMessage(report)
+            .setPositiveButton("تفاصيل الخطة") { _, _ ->
+                showBundlePlanDialog(phone, op, plan, note, bundleTag)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showBundleStepResult(
+        recordId: Long,
+        denomination: Denomination,
+        index: Int,
+        total: Int,
+        onSucceeded: () -> Unit,
+        onStopped: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("نتيجة التحويلة ${index + 1} من $total")
+            .setMessage("تم فتح كود USSD لفئة ${denomination.formatUnits()} وحدة. اقرأ رد الشبكة ثم اختر النتيجة. فتح الكود وحده لا يعني نجاح التحويل.")
+            .setPositiveButton("نجحت — تابع") { _, _ ->
+                setBundleRecordStatus(recordId, TransferStatus.SUCCEEDED)
+                onSucceeded()
+            }
+            .setNegativeButton("فشلت — إيقاف") { _, _ ->
+                setBundleRecordStatus(recordId, TransferStatus.FAILED)
+                onStopped()
+            }
+            .setNeutralButton("لاحقاً") { _, _ -> onStopped() }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun showPendingBundleResult(
+        record: TransferRecord,
+        onSucceeded: () -> Unit,
+        onStopped: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("التحويلة بانتظار التأكيد")
+            .setMessage("هذه العملية مسجلة كقيد الانتظار. هل تأكدت من رد الشركة؟")
+            .setPositiveButton("تأكيد النجاح والمتابعة") { _, _ ->
+                setBundleRecordStatus(record.id, TransferStatus.SUCCEEDED)
+                onSucceeded()
+            }
+            .setNegativeButton("تأكيد الفشل") { _, _ ->
+                setBundleRecordStatus(record.id, TransferStatus.FAILED)
+                onStopped()
+            }
+            .setNeutralButton("إبقاء قيد الانتظار") { _, _ -> onStopped() }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun showBundlePlanDialog(
+        phone: String,
+        op: OperatorData,
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String
+    ) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val prices = plan.denominations.map { calculatePrice(op, it)?.third }
+        val totalPrice = if (prices.all { it != null }) prices.filterNotNull().sum() else null
+        val summary = text(
+            buildString {
+                append(if (plan.exactMatch) "تطابق كامل مع المطلوب" else "أقرب مجموع أعلى من المطلوب")
+                append("\nالمطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة")
+                append("\nالمجموع المقترح: ${formatPlainNumber(plan.plannedUnits)} وحدة")
+                if (!plan.exactMatch) append("\nالفرق: +${formatPlainNumber(plan.difference)} وحدة")
+                append("\nعدد التحويلات: ${plan.denominations.size}")
+                append("\nإجمالي السعر التقديري: ${totalPrice?.let { formatPlainNumber(it) + " ل.س" } ?: "غير محسوب"}")
+            }, 13f, C_TEXT, true
+        )
+        panel.addView(summary, matchWrap())
+
+        val latest = plan.denominations.indices.map { bundleStepRecord(bundleTag, it, plan.denominations.size) }
+        val successful = latest.count { it?.status == TransferStatus.SUCCEEDED }
+        val failed = latest.count { it?.status == TransferStatus.FAILED }
+        val pending = latest.count { it?.status == TransferStatus.PENDING }
+        val notStarted = latest.count { it == null }
+        panel.addView(text(
+            "المنجز: $successful • الفاشل: $failed • بانتظار التأكيد: $pending • لم يبدأ: $notStarted",
+            12f, C_BLUE, true
+        ), matchWrap())
+
+        val scrollableDetails = ScrollView(this).apply {
+            isFillViewport = false
+            addView(panel)
+        }
+        val detailDialog = AlertDialog.Builder(this)
+            .setTitle("خطة تقسيم الرصيد")
+            .setView(scrollableDetails)
+            .setNegativeButton("إغلاق", null)
+            .setPositiveButton("تحويل الكل") { _, _ ->
+                val firstUnfinished = plan.denominations.indices.firstOrNull {
+                    bundleStepRecord(bundleTag, it, plan.denominations.size)?.status != TransferStatus.SUCCEEDED
+                } ?: plan.denominations.size
+                launchBundleStep(phone, op, plan, note, bundleTag, firstUnfinished)
+            }
+            .create()
+
+        panel.addView(button("عرض تقرير التحويلات") {
+            detailDialog.dismiss()
+            showBundleReport(phone, op, plan, note, bundleTag)
+        }, matchWrap())
+
+        plan.denominations.forEachIndexed { index, denomination ->
+            val existing = latest[index]
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = rounded(C_PANEL, 10)
+            }
+            row.addView(text("التحويلة ${index + 1}: ${denomination.formatUnits()} وحدة", 14f, C_TEXT, true), matchWrap())
+            row.addView(text("الحالة: ${existing?.status?.title ?: "لم تبدأ"}", 12f, C_MUTED, false), matchWrap())
+            when (existing?.status) {
+                TransferStatus.SUCCEEDED -> Unit
+                TransferStatus.PENDING -> row.addView(button("تأكيد نتيجة هذه التحويلة") {
+                    detailDialog.dismiss()
+                    showPendingBundleResult(
+                        existing,
+                        onSucceeded = { showBundlePlanDialog(phone, op, plan, note, bundleTag) },
+                        onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+                    )
+                }, matchWrap())
+                else -> row.addView(button(if (existing == null) "تحويل هذه التحويلة" else "إعادة محاولة هذه التحويلة") {
+                    detailDialog.dismiss()
+                    launchSingleBundleStep(phone, op, plan, note, bundleTag, index) {
+                        showBundlePlanDialog(phone, op, plan, note, bundleTag)
+                    }
+                }, matchWrap())
+            }
+            panel.addView(row, matchWrap())
+        }
+
+        detailDialog.show()
+    }
+
+    private fun launchSingleBundleStep(
+        phone: String,
+        op: OperatorData,
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String,
+        index: Int,
+        onFinished: () -> Unit
+    ) {
+        val denomination = plan.denominations[index]
+        val code = buildCode(op, phone, denomination)
+        if (!isValidBundleCode(code)) {
+            toast("تعذر إنشاء كود صالح لهذه التحويلة؛ راجع قالب USSD وإعدادات الشركة")
+            return
+        }
+        if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
+            toast("أدخل الرقم السري في إعدادات MTN أولاً")
+            navigateToSettingsSection("mtn")
+            return
+        }
+        val simId = if (op.type.key == OperatorType.SYRIATEL.key) settings.syriatelSimId else settings.mtnSimId
+        beginTransfer(
+            code, phone, op, denomination, calculatePrice(op, denomination), simId,
+            note = bundleStepNote(note, bundleTag, index, plan.denominations.size),
+            onOpened = { recordId ->
+                showBundleStepResult(
+                    recordId, denomination, index, plan.denominations.size,
+                    onSucceeded = { onFinished() },
+                    onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+                )
+            }
+        )
+    }
+
+    private fun isValidBundleCode(code: String): Boolean =
+        code.isNotBlank() && code.length <= 120 && code.none { it.isWhitespace() } &&
+            code.startsWith("*") && code.endsWith("#") &&
+            !Regex("\\{[^}]+\\}").containsMatchIn(code)
 
     private fun launchBundleStep(
         phone: String,
         op: OperatorData,
-        denominations: List<Denomination>,
-        index: Int,
-        note: String
+        plan: TransferBundlePlan,
+        note: String,
+        bundleTag: String,
+        index: Int
     ) {
-        if (index >= denominations.size) {
-            AlertDialog.Builder(this)
-                .setTitle("اكتملت خطة التحويل")
-                .setMessage("تم تأكيد جميع العمليات في هذه الخطة.")
-                .setPositiveButton("حسناً", null)
-                .show()
+        if (index >= plan.denominations.size) {
+            showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
-        val denomination = denominations[index]
+        val existing = bundleStepRecord(bundleTag, index, plan.denominations.size)
+        if (existing?.status == TransferStatus.SUCCEEDED) {
+            launchBundleStep(phone, op, plan, note, bundleTag, index + 1)
+            return
+        }
+        if (existing?.status == TransferStatus.PENDING) {
+            showPendingBundleResult(
+                existing,
+                onSucceeded = { launchBundleStep(phone, op, plan, note, bundleTag, index + 1) },
+                onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+            )
+            return
+        }
+
+        val denomination = plan.denominations[index]
         val code = buildCode(op, phone, denomination)
-        if (code.isBlank() || code.length > 120 || code.any { it.isWhitespace() } ||
-            !code.startsWith("*") || !code.endsWith("#") ||
-            Regex("\\{[^}]+\\}").containsMatchIn(code)) {
-            toast("تعذر إنشاء كود صالح للعملية ${index + 1}؛ أوقفت الخطة")
+        if (!isValidBundleCode(code)) {
+            toast("تعذر إنشاء كود صالح للتحويلة ${index + 1}؛ أوقفت الخطة")
+            showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
         if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
             toast("أدخل الرقم السري في إعدادات MTN أولاً؛ أوقفت الخطة")
             navigateToSettingsSection("mtn")
+            showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
-        val price = calculatePrice(op, denomination)
-        val simId = when (op.type.key) {
-            OperatorType.SYRIATEL.key -> settings.syriatelSimId
-            OperatorType.MTN.key -> settings.mtnSimId
-            else -> ""
-        }
+        val simId = if (op.type.key == OperatorType.SYRIATEL.key) settings.syriatelSimId else settings.mtnSimId
         beginTransfer(
-            code, phone, op, denomination, price, simId,
-            note = listOf(note, "خطة مجزأة ${index + 1}/${denominations.size}")
-                .filter { it.isNotBlank() }.joinToString(" • "),
+            code, phone, op, denomination, calculatePrice(op, denomination), simId,
+            note = bundleStepNote(note, bundleTag, index, plan.denominations.size),
             onOpened = { recordId ->
-                AlertDialog.Builder(this)
-                    .setTitle("تأكيد نتيجة العملية ${index + 1} من ${denominations.size}")
-                    .setMessage("تم فتح كود USSD لفئة ${denomination.formatUnits()} وحدة. بعد قراءة رد الشبكة والعودة إلى شرف، اختر النتيجة. لا تعتبر العملية ناجحة بمجرد فتح الكود.")
-                    .setPositiveButton("تأكيد النجاح والمتابعة") { _, _ ->
-                        records = records.map { if (it.id == recordId) it.copy(status = TransferStatus.SUCCEEDED) else it }
-                        storage.saveRecords(records)
-                        launchBundleStep(phone, op, denominations, index + 1, note)
-                    }
-                    .setNegativeButton("تأكيد الفشل وإيقاف الخطة") { _, _ ->
-                        records = records.map { if (it.id == recordId) it.copy(status = TransferStatus.FAILED) else it }
-                        storage.saveRecords(records)
-                        AlertDialog.Builder(this)
-                            .setTitle("أوقفت الخطة")
-                            .setMessage("تم تسجيل العملية الحالية كفاشلة. لم تُفتح أي عملية لاحقة.")
-                            .setPositiveButton("حسناً", null)
-                            .show()
-                    }
-                    .setNeutralButton("لاحقاً") { _, _ ->
-                        toast("بقيت العملية بانتظار التأكيد؛ لم تُفتح العملية التالية")
-                    }
-                    .setCancelable(false)
-                    .show()
+                showBundleStepResult(
+                    recordId, denomination, index, plan.denominations.size,
+                    onSucceeded = { launchBundleStep(phone, op, plan, note, bundleTag, index + 1) },
+                    onStopped = { showBundleReport(phone, op, plan, note, bundleTag) }
+                )
             }
         )
     }
@@ -1346,7 +1851,7 @@ class MainActivity : Activity() {
         )
         advanced.addView(text("يُستخدم هذا الكود فقط لقراءة رصيد الشريحة وتحديث صفحة الأرصدة.", 11f, C_BLUE, false))
         advanced.addView(text(
-            "المتغيرات: {PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} الرمز الثاني • {DISTRIBUTOR} رمز الموزع • {PASSWORD} كلمة المرور.",
+            "المتغيرات: {PHONE} رقم المستلم • {AMOUNT} الفئة • {PIN} الرمز السري • {BIN} الرمز الثاني • {DISTRIBUTOR} رمز الموزع • {PASSWORD} كلمة المرور • {B} و{C} و{D} و{E} حقول خدمة قابلة للضبط.",
             11f, C_MUTED, false
         ))
 
@@ -1398,7 +1903,7 @@ class MainActivity : Activity() {
             pageBody.addView(button("فحص قالب الكود") {
                 val raw = visibleTemplate.text.toString()
                 if (raw.isBlank()) toast("أدخل قالب USSD أولاً") else {
-                    val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}")
+                    val known = listOf("{PHONE}", "{AMOUNT}", "{PIN}", "{BIN}", "{DISTRIBUTOR}", "{PASSWORD}", "{B}", "{C}", "{D}", "{E}")
                     val found = known.filter { raw.contains(it, ignoreCase = true) }
                     val unknown = Regex("\\{[^}]+\\}").findAll(raw).map { it.value }.filter { token -> known.none { it.equals(token, ignoreCase = true) } }.toList()
                     val sample = buildUssdCode(raw, "0931234567", Denomination(10.0, 10.0), currentCredentials.pin.ifBlank { "1234" }, currentCredentials.binCode.ifBlank { "5678" }, currentCredentials.distributorCode.ifBlank { "DIST" }, currentCredentials.distributorPassword.ifBlank { "PASS" })
@@ -2007,12 +2512,12 @@ class MainActivity : Activity() {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
-        textSize = 15f
+        textSize = 19f
         this.inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(C_PANEL, 10)
         setRtlCompat(this, false)
-        minHeight = dp(46)
+        minHeight = dp(58)
     }
 
     private fun spinner(entries: List<String>): Spinner = Spinner(this).apply {
@@ -2038,11 +2543,12 @@ class MainActivity : Activity() {
     private fun button(value: String, action: () -> Unit): Button = Button(this).apply {
         setText(value)
         isAllCaps = false
-        textSize = 13f
+        textSize = 17f
         setTextColor(Color.WHITE)
         background = rounded(C_RAISED, 12)
         setOnClickListener { action() }
-        minHeight = dp(44)
+        setSoundEffectsEnabled(!settings.silentMode)
+        minHeight = dp(56)
         setPadding(dp(8), dp(4), dp(8), dp(4))
     }
 

@@ -74,7 +74,10 @@ data class AppSettings(
     val syriatelSimId: String = "",
     val mtnSimId: String = "",
     val balanceRefreshMinutes: Int = 60,
-    val balanceAutoRefreshEnabled: Boolean = false
+    val balanceAutoRefreshEnabled: Boolean = false,
+    val darkMode: Boolean = true,
+    val silentMode: Boolean = false,
+    val autoFillDenomination: Boolean = true
 )
 
 fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
@@ -254,7 +257,19 @@ fun sanitizeUssdTemplateSecrets(
     return UssdTemplateSanitization(sanitized, replaced)
 }
 
-fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: String, binCode: String = "", distributorCode: String = "", distributorPassword: String = ""): String {
+fun buildUssdCode(
+    template: String,
+    phone: String,
+    denom: Denomination?,
+    pin: String,
+    binCode: String = "",
+    distributorCode: String = "",
+    distributorPassword: String = "",
+    serviceB: String = "",
+    serviceC: String = "",
+    serviceD: String = "",
+    serviceE: String = ""
+): String {
     if (template.isBlank()) return ""
     return template.replace("{PHONE}", phone)
         .replace("{AMOUNT}", denom?.formatUnits() ?: "")
@@ -262,8 +277,15 @@ fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: St
         .replace("{BIN}", binCode)
         .replace("{DISTRIBUTOR}", distributorCode)
         .replace("{PASSWORD}", distributorPassword)
+        .replace("{B}", serviceB)
+        .replace("{C}", serviceC)
+        .replace("{D}", serviceD)
+        .replace("{E}", serviceE)
         .trim()
 }
+
+const val SYRIATEL_GIFT_BALANCE_CODE = "*1233#"
+const val SYRIATEL_ABILI_MENU_CODE = "*115#"
 
 /** Builds the three Syriatel dealer-service codes supplied by the app owner. */
 fun buildSyriatelServiceCode(action: String, credentials: OperatorCredentials, newPin: String = ""): String {

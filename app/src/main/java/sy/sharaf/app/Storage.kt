@@ -76,7 +76,10 @@ class LocalStorage(context: Context) {
             syriatelSimId = prefs.getString("syriatel_sim_id", "") ?: "",
             mtnSimId = prefs.getString("mtn_sim_id", "") ?: "",
             balanceRefreshMinutes = prefs.getInt("balance_refresh_minutes", 60).coerceIn(15, 1440),
-            balanceAutoRefreshEnabled = prefs.getBoolean("balance_auto_refresh_enabled", false)
+            balanceAutoRefreshEnabled = prefs.getBoolean("balance_auto_refresh_enabled", false),
+            darkMode = prefs.getBoolean("dark_mode", true),
+            silentMode = prefs.getBoolean("silent_mode", false),
+            autoFillDenomination = prefs.getBoolean("auto_fill_denomination", true)
         )
     }
 
@@ -100,6 +103,9 @@ class LocalStorage(context: Context) {
             .putString("mtn_sim_id", s.mtnSimId)
             .putInt("balance_refresh_minutes", s.balanceRefreshMinutes.coerceIn(15, 1440))
             .putBoolean("balance_auto_refresh_enabled", s.balanceAutoRefreshEnabled)
+            .putBoolean("dark_mode", s.darkMode)
+            .putBoolean("silent_mode", s.silentMode)
+            .putBoolean("auto_fill_denomination", s.autoFillDenomination)
             .commit()
         val secrets = linkedMapOf(
             "pin" to s.pin,

@@ -31,12 +31,43 @@ class TransferBundlePlannerTest {
         val plan = planTransferBundle(listOf(Denomination(1.92, 2.0), Denomination(2.88, 3.0)), 4.80)
         assertTrue(plan.exactMatch)
         assertEquals(4.80, plan.plannedUnits, 0.0001)
+        assertEquals(2, plan.denominations.size)
+    }
+
+    @Test fun optionsIncludeEveryAvailableTransferCountThroughSix() {
+        val options = planTransferBundleOptions(listOf(Denomination(10.0, 10.0), Denomination(20.0, 20.0)), 55.0)
+        assertEquals(listOf(3, 4, 5, 6), options.map { it.denominations.size })
+        assertTrue(options.all { it.plannedUnits >= 55.0 })
+        assertTrue(options.all { it.difference >= 0.0 })
+    }
+
+    @Test fun exactMatchIsPreferredWithinEachTransferCount() {
+        val options = planTransferBundleOptions(
+            listOf(Denomination(10.0, 10.0), Denomination(20.0, 20.0), Denomination(30.0, 30.0)),
+            60.0
+        )
+        assertTrue(options.isNotEmpty())
+        assertTrue(options.all { it.exactMatch })
+    }
+
+    @Test fun noPlanIsReturnedWhenSixLargestTransfersCannotReachTarget() {
+        val options = planTransferBundleOptions(listOf(Denomination(1.0, 1.0)), 7.0)
+        assertTrue(options.isEmpty())
     }
 
     @Test fun invalidTargetIsRejected() {
         try {
-            planTransferBundle(denominations, 0.0)
+            planTransferBundleOptions(denominations, 0.0)
             throw AssertionError("Expected invalid target to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+    }
+
+    @Test fun invalidMaximumTransferCountIsRejected() {
+        try {
+            planTransferBundleOptions(denominations, 20.0, maxTransfers = 7)
+            throw AssertionError("Expected invalid transfer count to be rejected")
         } catch (_: IllegalArgumentException) {
             // expected
         }

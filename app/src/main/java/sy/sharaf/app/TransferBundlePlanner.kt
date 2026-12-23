@@ -12,53 +12,93 @@ data class TransferBundlePlan(
     val difference: Double get() = plannedUnits - requestedUnits
 }
 
-/** Exact denomination combination first; otherwise the smallest reachable total above the request. */
-fun planTransferBundle(
+/**
+ * Returns the best exact-or-next-higher combination for every available transfer
+ * count from one through maxTransfers. Repeated denominations are allowed.
+ */
+fun planTransferBundleOptions(
     denominations: List<Denomination>,
     requestedUnits: Double,
-    maxRequestedUnits: Double = 10000.0
-): TransferBundlePlan {
+    maxRequestedUnits: Double = 10000.0,
+    maxTransfers: Int = 6
+): List<TransferBundlePlan> {
     require(requestedUnits.isFinite() && requestedUnits > 0.0) { "أدخل كمية صحيحة أكبر من الصفر" }
     require(requestedUnits <= maxRequestedUnits) { "الكمية المطلوبة كبيرة جداً للتخطيط الآمن" }
+    require(maxTransfers in 1..6) { "عدد التحويلات يجب أن يكون بين 1 و6" }
 
-    val valid = denominations.filter { it.units.isFinite() && it.units > 0.0 }
-        .distinctBy { BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP).movePointRight(2).intValueExact() }
+    val valid = denominations.mapNotNull { denomination ->
+        if (!denomination.units.isFinite() || denomination.units <= 0.0) return@mapNotNull null
+        val cents = runCatching {
+            BigDecimal(denomination.units.toString()).setScale(2, RoundingMode.HALF_UP)
+                .movePointRight(2).longValueExact()
+        }.getOrNull() ?: return@mapNotNull null
+        cents to denomination
+    }.distinctBy { it.first }.sortedBy { it.first }
     require(valid.isNotEmpty()) { "لا توجد فئات صالحة لهذه الشركة" }
 
     val target = BigDecimal(requestedUnits.toString()).setScale(2, RoundingMode.HALF_UP)
-        .movePointRight(2).intValueExact()
-    val values = valid.map {
-        BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP).movePointRight(2).intValueExact()
-    }
-    require(values.all { it > 0 }) { "توجد فئة رصيد غير صالحة" }
-    val limit = target + (values.maxOrNull() ?: error("لا توجد فئات"))
-    require(limit <= 2_000_000) { "مجال البحث أكبر من الحد الآمن" }
+        .movePointRight(2).longValueExact()
+    val values = valid.map { it.first }
+    val largest = values.last()
+    val roundedTarget = target / 100.0
+    val plans = mutableListOf<TransferBundlePlan>()
 
-    val bestCount = IntArray(limit + 1) { Int.MAX_VALUE }
-    val previous = IntArray(limit + 1) { -1 }
-    bestCount[0] = 0
-    for (sum in 1..limit) {
-        for (index in values.indices) {
-            val value = values[index]
-            if (value <= sum && bestCount[sum - value] != Int.MAX_VALUE) {
-                val candidate = bestCount[sum - value] + 1
-                if (candidate < bestCount[sum]) {
-                    bestCount[sum] = candidate
-                    previous[sum] = index
+    for (count in 1..maxTransfers) {
+        var bestTotal: Long? = null
+        var bestIndexes: List<Int>? = null
+        val selected = ArrayList<Int>(count)
+
+        fun search(startIndex: Int, remaining: Int, total: Long) {
+            if (remaining == 0) {
+                if (total >= target && (bestTotal == null || total < bestTotal!!)) {
+                    bestTotal = total
+                    bestIndexes = selected.toList()
                 }
+                return
+            }
+
+            val maximumReach = total + largest * remaining
+            if (maximumReach < target) return
+
+            val currentBest = bestTotal
+            if (currentBest != null && total + values[startIndex] * remaining > currentBest) return
+
+            for (index in startIndex until values.size) {
+                val nextTotal = total + values[index]
+                val slotsAfter = remaining - 1
+                val best = bestTotal
+                if (best != null && nextTotal + values[index] * slotsAfter > best) break
+                selected.add(index)
+                search(index, slotsAfter, nextTotal)
+                selected.removeAt(selected.lastIndex)
             }
         }
-    }
 
-    val totalCents = (target..limit).firstOrNull { bestCount[it] != Int.MAX_VALUE }
-        ?: throw IllegalArgumentException("تعذر تكوين مبلغ يساوي المطلوب أو يزيد عنه بالفئات المتاحة")
-    val chosen = mutableListOf<Denomination>()
-    var remaining = totalCents
-    while (remaining > 0) {
-        val index = previous[remaining]
-        check(index >= 0) { "تعذر إعادة بناء خطة التحويل" }
-        chosen += valid[index]
-        remaining -= values[index]
+        search(0, count, 0L)
+        val chosenTotal = bestTotal ?: continue
+        val chosenIndexes = bestIndexes ?: continue
+        plans += TransferBundlePlan(
+            denominations = chosenIndexes.map { valid[it].second },
+            requestedUnits = roundedTarget,
+            plannedUnits = chosenTotal / 100.0,
+            exactMatch = chosenTotal == target
+        )
     }
-    return TransferBundlePlan(chosen, target / 100.0, totalCents / 100.0, totalCents == target)
+    return plans
+}
+
+/** Backwards-compatible convenience API: prefer the lowest total, then fewer steps. */
+fun planTransferBundle(
+    denominations: List<Denomination>,
+    requestedUnits: Double,
+    maxRequestedUnits: Double = 10000.0,
+    maxTransfers: Int = 6
+): TransferBundlePlan {
+    val options = planTransferBundleOptions(denominations, requestedUnits, maxRequestedUnits, maxTransfers)
+    return options.minWithOrNull(
+        compareBy<TransferBundlePlan> { it.plannedUnits }
+            .thenBy { it.denominations.size }
+    ) ?: throw IllegalArgumentException(
+        "تعذر تكوين الكمية المطلوبة بست فئات أو أقل من الفئات المتاحة"
+    )
 }
