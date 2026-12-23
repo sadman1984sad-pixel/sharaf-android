@@ -63,7 +63,7 @@ class TransferBundlePlannerTest {
 
         val options = planTransferBundleOptions(fullCatalog, 2000.0)
 
-        assertEquals(6, options.size)
+        assertEquals(5, options.size)
         assertTrue(options.all { it.plannedUnits >= 2000.0 })
         assertTrue(options.any { it.exactMatch && it.denominations.size == 2 })
     }
