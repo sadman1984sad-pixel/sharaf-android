@@ -23,9 +23,11 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -136,6 +138,29 @@ class MainActivity : Activity() {
             customers = storage.loadCustomers()
             if (currentPage == "balances") showPage("balances", remember = false)
         }
+    }
+
+    // Hide the soft keyboard when the user taps outside the active field.
+    // This lets the user reach the inline plans and scroll on compact legacy phones.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            val focused = currentFocus
+            if (focused is EditText) {
+                val location = IntArray(2)
+                focused.getLocationOnScreen(location)
+                val x = event.rawX
+                val y = event.rawY
+                val insideFocusedField =
+                    x >= location[0] && x <= location[0] + focused.width &&
+                    y >= location[1] && y <= location[1] + focused.height
+                if (!insideFocusedField) {
+                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.hideSoftInputFromWindow(focused.windowToken, 0)
+                    focused.clearFocus()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun showSplashScreen() {
@@ -574,6 +599,10 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         pageBody.addView(bundlePlansPanel, matchWrap())
+        // Keep one stable transfer-bundle identity while the same input is being edited.
+        val bundleTags = mutableMapOf<String, String>()
+        val bundleRefreshHandler = Handler(Looper.getMainLooper())
+        var pendingBundleRefresh: Runnable? = null
 
         fun refreshBundlePlans() {
             bundlePlansPanel.removeAllViews()
@@ -596,7 +625,10 @@ class MainActivity : Activity() {
             }
             bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
             plans.forEachIndexed { planIndex, plan ->
-                val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
+                val tagKey = "${phone}|${op.type.key}|${formatPlainNumber(target)}|${planIndex}"
+                val bundleTag = bundleTags.getOrPut(tagKey) {
+                    "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
+                }
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -610,16 +642,22 @@ class MainActivity : Activity() {
                 ), matchWrap())
                 plan.denominations.forEachIndexed { index, denomination ->
                     val item = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
+                        orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                        background = rounded(C_RAISED, 9)
                     }
-                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 16f, C_TEXT, true),
-                        LinearLayout.LayoutParams(0, dp(50), 1f))
-                    item.addView(button("تحويل") {
+                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 17f, C_TEXT, true), matchWrap())
+                    val transferCode = buildCode(op, phone, denomination)
+                    item.addView(text(
+                        if (transferCode.isBlank()) "أكمل بيانات الشركة في الإعدادات لإظهار الكود" else transferCode,
+                        13f, C_BLUE, true
+                    ), matchWrap())
+                    item.addView(button("تحويل بهذه الكمية") {
                         launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
                             refreshBundlePlans()
                         }
-                    }, LinearLayout.LayoutParams(dp(104), dp(50)))
+                    }, LinearLayout.LayoutParams(-1, dp(54)))
                     card.addView(item, matchWrap())
                 }
                 card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
@@ -632,6 +670,13 @@ class MainActivity : Activity() {
                 bundlePlansPanel.addView(card, matchWrap())
             }
             bundlePlansPanel.visibility = View.VISIBLE
+        }
+
+        fun scheduleBundlePlansRefresh() {
+            pendingBundleRefresh?.let { bundleRefreshHandler.removeCallbacks(it) }
+            val task = Runnable { refreshBundlePlans() }
+            pendingBundleRefresh = task
+            bundleRefreshHandler.postDelayed(task, 220L)
         }
 
         val autoFillSwitch = CheckBox(this).apply {
@@ -818,13 +863,13 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 updateDenominations(position)
-                refreshBundlePlans()
+                scheduleBundlePlansRefresh()
             }
         }
         bundleTargetInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshBundlePlans()
+                scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
