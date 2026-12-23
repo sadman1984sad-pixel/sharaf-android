@@ -2314,20 +2314,24 @@ class MainActivity : Activity() {
         val serviceE: EditText?
 
         if (isMtn) {
-            // Show all everyday MTN credentials immediately; keep technical extras in Advanced.
-            pin = addField(pageBody, "الرقم السري للشريحة", currentCredentials.pin, true)
-            bin = addField(advanced, "رمز PIN / BIN الإضافي (اختياري)", currentCredentials.binCode, true)
-            distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
-            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
+            // MTN uses two primary credentials: the secret code and the separate PIN.
+            pin = addField(pageBody, "الرمز السري", currentCredentials.pin, true)
+            bin = addField(pageBody, "رمز PIN", currentCredentials.binCode, true)
+            // Preserve the other carrier settings in the existing Advanced section.
+            distributor = addField(advanced, "رمز الموزع (اختياري)", currentCredentials.distributorCode, true)
+            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             serviceB = null; serviceC = null; serviceD = null; serviceE = null
         } else if (isSyriatel) {
-            // Show the SIM PIN, distributor code and distributor password without collapsing them.
-            pin = addField(pageBody, "الرقم السري للشريحة", currentCredentials.pin, true)
-            distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
-            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
+            // Syriatel's only primary credential is the distributor code, labelled as the secret code.
+            // Keep the legacy SIM PIN stored without displaying or requiring it.
+            pin = edit("الرقم السري للشريحة", true, InputType.TYPE_CLASS_TEXT).apply {
+                setText(currentCredentials.pin)
+            }
+            distributor = addField(pageBody, "الرمز السري", currentCredentials.distributorCode, true)
+            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             bin = addField(advanced, "BIN إضافي (اختياري)", currentCredentials.binCode, true)
             advanced.addView(text(
-                "أكواد خدمات سيريتل الإضافية. تبقى منفصلة عن حقلي الشريحة الأساسيين حتى لا تتغير الأكواد السابقة.",
+                "أكواد خدمات سيريتل الإضافية. تبقى محفوظة كما هي ولا تتطلب إدخال الرقم السري للشريحة.",
                 11f, C_MUTED, false
             ))
             serviceB = addField(advanced, "B — رمز الموزع لخط عبيلي", currentCredentials.serviceB, true)
