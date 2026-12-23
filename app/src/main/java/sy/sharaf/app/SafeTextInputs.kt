@@ -88,18 +88,20 @@ internal object SafeTextInputCompatibility {
         return true
     }
 
-    private fun selectAll(view: TextView): Boolean = try {
-        if (view is EditText) {
-            view.setSelection(0, view.text.length)
-        } else {
-            val spannable = view.text as? Spannable ?: return false
-            Selection.setSelection(spannable, 0, spannable.length)
+    private fun selectAll(view: TextView): Boolean {
+        return try {
+            if (view is EditText) {
+                view.setSelection(0, view.text.length)
+            } else {
+                val spannable = view.text as? Spannable ?: return false
+                Selection.setSelection(spannable, 0, spannable.length)
+            }
+            true
+        } catch (_: RuntimeException) {
+            false
+        } catch (_: LinkageError) {
+            false
         }
-        true
-    } catch (_: RuntimeException) {
-        false
-    } catch (_: LinkageError) {
-        false
     }
 
     fun showFallbackMenu(view: TextView) {
@@ -133,31 +135,6 @@ internal object SafeTextInputCompatibility {
     }
 }
 
-private fun safelyStartTextActionMode(
-    view: TextView,
-    start: () -> ActionMode?
-): ActionMode? = try {
-    start()
-} catch (_: RuntimeException) {
-    SafeTextInputCompatibility.showFallbackMenu(view)
-    null
-} catch (_: LinkageError) {
-    SafeTextInputCompatibility.showFallbackMenu(view)
-    null
-}
-
-private fun safelyPerformTextLongClick(
-    view: TextView,
-    perform: () -> Boolean
-): Boolean = try {
-    perform()
-} catch (_: RuntimeException) {
-    SafeTextInputCompatibility.showFallbackMenu(view)
-    true
-} catch (_: LinkageError) {
-    SafeTextInputCompatibility.showFallbackMenu(view)
-    true
-}
 
 class SafeEditText(context: Context) : EditText(context) {
     override fun onTextContextMenuItem(id: Int): Boolean {
@@ -172,11 +149,29 @@ class SafeEditText(context: Context) : EditText(context) {
         }
     }
 
-    override fun startActionMode(callback: ActionMode.Callback): ActionMode? =
-        safelyStartTextActionMode(this) { super.startActionMode(callback) }
+    override fun startActionMode(callback: ActionMode.Callback): ActionMode? {
+        return try {
+            super.startActionMode(callback)
+        } catch (_: RuntimeException) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            null
+        } catch (_: LinkageError) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            null
+        }
+    }
 
-    override fun performLongClick(): Boolean =
-        safelyPerformTextLongClick(this) { super.performLongClick() }
+    override fun performLongClick(): Boolean {
+        return try {
+            super.performLongClick()
+        } catch (_: RuntimeException) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            true
+        } catch (_: LinkageError) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            true
+        }
+    }
 }
 
 class SafeAutoCompleteTextView(context: Context) : AutoCompleteTextView(context) {
@@ -192,11 +187,29 @@ class SafeAutoCompleteTextView(context: Context) : AutoCompleteTextView(context)
         }
     }
 
-    override fun startActionMode(callback: ActionMode.Callback): ActionMode? =
-        safelyStartTextActionMode(this) { super.startActionMode(callback) }
+    override fun startActionMode(callback: ActionMode.Callback): ActionMode? {
+        return try {
+            super.startActionMode(callback)
+        } catch (_: RuntimeException) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            null
+        } catch (_: LinkageError) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            null
+        }
+    }
 
-    override fun performLongClick(): Boolean =
-        safelyPerformTextLongClick(this) { super.performLongClick() }
+    override fun performLongClick(): Boolean {
+        return try {
+            super.performLongClick()
+        } catch (_: RuntimeException) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            true
+        } catch (_: LinkageError) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            true
+        }
+    }
 }
 
 class SafeSelectableTextView(context: Context) : TextView(context) {
@@ -212,9 +225,27 @@ class SafeSelectableTextView(context: Context) : TextView(context) {
         }
     }
 
-    override fun startActionMode(callback: ActionMode.Callback): ActionMode? =
-        safelyStartTextActionMode(this) { super.startActionMode(callback) }
+    override fun startActionMode(callback: ActionMode.Callback): ActionMode? {
+        return try {
+            super.startActionMode(callback)
+        } catch (_: RuntimeException) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            null
+        } catch (_: LinkageError) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            null
+        }
+    }
 
-    override fun performLongClick(): Boolean =
-        safelyPerformTextLongClick(this) { super.performLongClick() }
+    override fun performLongClick(): Boolean {
+        return try {
+            super.performLongClick()
+        } catch (_: RuntimeException) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            true
+        } catch (_: LinkageError) {
+            SafeTextInputCompatibility.showFallbackMenu(this)
+            true
+        }
+    }
 }
