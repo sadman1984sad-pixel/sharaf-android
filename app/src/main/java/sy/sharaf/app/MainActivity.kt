@@ -147,16 +147,19 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setBackgroundColor(Color.BLACK)
         }
-        val availableWidth = resources.displayMetrics.widthPixels - dp(24)
-        val availableHeight = resources.displayMetrics.heightPixels - dp(48)
-        val imageSize = minOf(dp(360), availableWidth, availableHeight).coerceAtLeast(dp(160))
+        val availableWidth = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(160))
+        val availableHeight = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(240))
+        // Approved splash artwork is a vertical 2:3 image. Keep that ratio on
+        // compact legacy screens instead of placing it in a square container.
+        val imageWidth = minOf(dp(360), availableWidth, availableHeight * 2 / 3)
+        val imageHeight = imageWidth * 3 / 2
         val artwork = ImageView(this).apply {
             setImageResource(R.drawable.sharaf_splash)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "الهوية المعتمدة لتطبيق شرف لتحويل الرصيد"
             adjustViewBounds = true
         }
-        splash.addView(artwork, LinearLayout.LayoutParams(imageSize, imageSize).apply {
+        splash.addView(artwork, LinearLayout.LayoutParams(imageWidth, imageHeight).apply {
             gravity = Gravity.CENTER
         })
         setContentView(splash)
