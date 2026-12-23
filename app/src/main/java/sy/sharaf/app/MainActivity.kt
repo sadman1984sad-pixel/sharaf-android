@@ -932,9 +932,13 @@ class MainActivity : Activity() {
             12f, C_BLUE, true
         ), matchWrap())
 
+        val scrollableDetails = ScrollView(this).apply {
+            isFillViewport = false
+            addView(panel)
+        }
         val detailDialog = AlertDialog.Builder(this)
             .setTitle("خطة تقسيم الرصيد")
-            .setView(panel)
+            .setView(scrollableDetails)
             .setNegativeButton("إغلاق", null)
             .setPositiveButton("تحويل الكل") { _, _ ->
                 val firstUnfinished = plan.denominations.indices.firstOrNull {
