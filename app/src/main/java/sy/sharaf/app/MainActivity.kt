@@ -601,6 +601,57 @@ class MainActivity : Activity() {
 
     private fun renderTransfer() {
         pageBody.addView(text("التحويل السريع", 20f, C_TEXT, true))
+
+        // Quick balance shortcuts reuse the exact per-carrier USSD query code and SIM
+        // saved in the existing SIM-balance settings section.
+        val carrierBalanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun addBalanceShortcut(
+            key: String,
+            title: String,
+            accent: Int,
+            darkText: Boolean
+        ) {
+            val snapshot = storage.loadBalanceSnapshot(key)
+            val amountLabel = snapshot.amount?.let { formatPlainNumber(it) } ?: "استعلام"
+            val shortcut = button("$title  •  $amountLabel") {
+                val credentials = settings.credentialsFor(key)
+                val code = credentials.balanceQueryCode.trim()
+                val simId = if (key == OperatorType.MTN.key) settings.mtnSimId else settings.syriatelSimId
+                if (code.isBlank()) {
+                    toast("احفظ كود استعلام $title أولاً في قسم أرصدة الشرائح")
+                    showPage("balances")
+                } else {
+                    runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
+                        .onFailure { toast(it.message ?: "تعذر فتح كود استعلام $title") }
+                }
+            }.apply {
+                textSize = 15f
+                minHeight = dp(48)
+                setTextColor(if (darkText) Color.rgb(25, 25, 25) else Color.WHITE)
+                background = rounded(accent, 12)
+                contentDescription = "فتح كود الاستعلام عن رصيد $title. آخر رصيد محفوظ: $amountLabel"
+            }
+            carrierBalanceRow.addView(shortcut, LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+                if (key == OperatorType.MTN.key) leftMargin = dp(4) else rightMargin = dp(4)
+            })
+        }
+        addBalanceShortcut(
+            OperatorType.SYRIATEL.key, "رصيد سيريتل",
+            Color.rgb(205, 43, 53), false
+        )
+        addBalanceShortcut(
+            OperatorType.MTN.key, "رصيد MTN",
+            Color.rgb(255, 196, 0), true
+        )
+        pageBody.addView(carrierBalanceRow, matchWrap())
+        pageBody.addView(text(
+            "يعرض كل زر آخر رصيد محفوظ، ويفتح كود الاستعلام المحدد في إعدادات شريحته. بعد رد الشركة أدخل القراءة في قسم أرصدة الشرائح.",
+            12f, C_MUTED, false
+        ), matchWrap())
+
         pageBody.addView(label("رقم الهاتف"))
         val phoneSuggestionAdapter = ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
@@ -636,9 +687,40 @@ class MainActivity : Activity() {
         addCustomerForPhone.visibility = View.GONE
         pageBody.addView(addCustomerForPhone, matchWrap())
 
-        pageBody.addView(label("الشركة"))
         val opEntries = operators.values.toList()
-        val opSpinner = spinner(opEntries.map { it.name })
+        val opSpinner = spinner(opEntries.map { it.name }).apply {
+            visibility = View.GONE
+        }
+        // Compact carrier marks replace the large company selector; phone-prefix detection
+        // selects the matching mark automatically, while tapping either mark allows override.
+        val carrierMarks = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        fun carrierMark(title: String, symbol: String, color: Int, index: Int): TextView {
+            return TextView(this).apply {
+                text = "$symbol  $title"
+                textSize = 13f
+                setTextColor(C_TEXT)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = rounded(C_PANEL, 18)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (index in opEntries.indices) opSpinner.setSelection(index)
+                }
+                tag = Pair(index, color)
+            }
+        }
+        val syriatelIndex = opEntries.indexOfFirst { it.type.key == OperatorType.SYRIATEL.key }
+        val mtnIndex = opEntries.indexOfFirst { it.type.key == OperatorType.MTN.key }
+        val syriatelMark = carrierMark("سيريتل", "S", 0xFFD52B35.toInt(), syriatelIndex)
+        val mtnMark = carrierMark("MTN", "M", 0xFFFFC400.toInt(), mtnIndex)
+        carrierMarks.addView(syriatelMark, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        carrierMarks.addView(mtnMark, LinearLayout.LayoutParams(-2, -2))
+        pageBody.addView(carrierMarks, matchWrap())
         pageBody.addView(opSpinner, matchWrap())
 
         val categoryAdapter = ArrayAdapter<String>(
@@ -941,6 +1023,15 @@ class MainActivity : Activity() {
             if (detected != null) {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
+            }
+            val selectedIndex = opEntries.indexOfFirst { it.type == selected?.type }
+            listOf(syriatelMark, mtnMark).forEach { mark ->
+                val info = mark.tag as? Pair<*, *>
+                val active = info?.first == selectedIndex
+                val accent = info?.second as? Int ?: C_PANEL
+                mark.background = rounded(if (active) accent else C_PANEL, 18)
+                mark.setTextColor(if (active && accent == 0xFFFFC400.toInt()) 0xFF202020.toInt() else C_TEXT)
+                mark.alpha = if (active) 1f else 0.62f
             }
             val typedCategory = bundleTargetInput.text.toString()
             val denom = findMatchingDenomination(selected, typedCategory)
@@ -2322,20 +2413,26 @@ class MainActivity : Activity() {
             password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             serviceB = null; serviceC = null; serviceD = null; serviceE = null
         } else if (isSyriatel) {
-            // Syriatel's only primary credential is the distributor code, labelled as the secret code.
-            // Keep the legacy SIM PIN stored without displaying or requiring it.
+            // Syriatel requires two separate primary credentials: B (distributor)
+            // and C (secret code). Keep the obsolete SIM PIN internally without showing it.
             pin = edit("الرقم السري للشريحة", true, InputType.TYPE_CLASS_TEXT).apply {
                 setText(currentCredentials.pin)
             }
-            distributor = addField(pageBody, "الرمز السري", currentCredentials.distributorCode, true)
+            distributor = addField(
+                pageBody, "رمز الموزع (B)",
+                currentCredentials.serviceB.ifBlank { currentCredentials.distributorCode }, true
+            )
+            serviceB = distributor
+            serviceC = addField(
+                pageBody, "الرمز السري (C)",
+                currentCredentials.serviceC.ifBlank { currentCredentials.pin }, true
+            )
             password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             bin = addField(advanced, "BIN إضافي (اختياري)", currentCredentials.binCode, true)
             advanced.addView(text(
-                "أكواد خدمات سيريتل الإضافية. تبقى محفوظة كما هي ولا تتطلب إدخال الرقم السري للشريحة.",
+                "يُضاف B وC تلقائياً إلى أكواد سيريتل التي تحتاجهما. كود التحويل يستخدم C، والاستعلام وتغيير الرمز يستخدمان B ثم C.",
                 11f, C_MUTED, false
             ))
-            serviceB = addField(advanced, "B — رمز الموزع لخط عبيلي", currentCredentials.serviceB, true)
-            serviceC = addField(advanced, "C — الرمز السري الحالي لخط التحويل", currentCredentials.serviceC, true)
             serviceD = addField(advanced, "قيمة D", currentCredentials.serviceD, true)
             serviceE = addField(advanced, "قيمة E", currentCredentials.serviceE, true)
         } else {
@@ -3048,7 +3145,8 @@ class MainActivity : Activity() {
 
     private fun text(value: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
         setText(value)
-        textSize = when { size < 12f -> 13f; size < 16f -> size + 2f; else -> size + 1f }
+        // Slightly larger default typography improves readability on compact/older phones.
+        textSize = when { size < 12f -> 14f; size < 16f -> size + 3f; else -> size + 3f }
         setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.RIGHT
@@ -3059,8 +3157,9 @@ class MainActivity : Activity() {
     private fun button(value: String, action: () -> Unit): Button = Button(this).apply {
         setText(value)
         isAllCaps = false
-        textSize = 19f
-        setTextColor(Color.WHITE)
+        textSize = 21f
+        // High-contrast labels in both themes: dark text in light mode, light text in dark mode.
+        setTextColor(C_TEXT)
         background = rounded(C_RAISED, 12)
         setOnClickListener { action() }
         setSoundEffectsEnabled(!settings.silentMode)
