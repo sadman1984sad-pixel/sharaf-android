@@ -91,6 +91,7 @@ class MainActivity : Activity() {
     private var availableSims: List<SimOption> = emptyList()
     private var pendingTransferPhone = ""
     private var contactSearchGeneration = 0L
+    private var contactPermissionRequested = false
     private val contactSearchExecutor = Executors.newSingleThreadExecutor()
     private val contactNameByPhone = mutableMapOf<String, String>()
     private var historySearchQuery = ""
@@ -1168,8 +1169,9 @@ class MainActivity : Activity() {
                         refreshCustomerMatch(phoneInput.text.toString())
                     }
                 }
-            } else {
+            } else if (!contactPermissionRequested) {
                 pendingTransferPhone = phoneInput.text.toString()
+                contactPermissionRequested = true
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_READ_CONTACTS)
             }
         }
@@ -2288,7 +2290,7 @@ class MainActivity : Activity() {
             while (cursor.moveToNext() && results.size < limit) {
                 val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
                 val number = if (numberIndex >= 0) cleanSyrianPhone(cursor.getString(numberIndex).orEmpty()) else ""
-                if (name.isNotBlank() && isValidSyrianMobile(number) && number.contains(query)) results.putIfAbsent(number, name)
+                if (name.isNotBlank() && isValidSyrianMobile(number) && number.contains(query) && !results.containsKey(number)) results[number] = name
             }
         }
         return results.map { it.key to it.value }
