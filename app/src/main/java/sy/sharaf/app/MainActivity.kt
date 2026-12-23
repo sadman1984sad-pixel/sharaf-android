@@ -2268,6 +2268,57 @@ class MainActivity : Activity() {
             }, matchWrap())
         }
 
+        if (isBuiltInCarrier) {
+            pageBody.addView(separator())
+            pageBody.addView(text("إضافة فئة تحويل جديدة", 18f, C_TEXT, true))
+            pageBody.addView(text(
+                "أدخل الفئة الجديدة وسعرها كما وردا من الشركة. ستُضاف إلى قائمة البائع مباشرة وتبقى محفوظة على الجهاز حتى بعد تحديث الكتالوج.",
+                13f, C_MUTED, false
+            ))
+            val unitsField = settingField(
+                "قيمة الفئة / وحدات الرصيد",
+                "",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            )
+            val currencyLabel = if (operator.currency.equals("USD", ignoreCase = true)) {
+                "السعر بالدولار الأمريكي"
+            } else {
+                "السعر بالليرة السورية"
+            }
+            val priceField = settingField(
+                currencyLabel,
+                "",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            )
+            pageBody.addView(button("إضافة الفئة إلى قائمة $displayName") {
+                runCatching {
+                    val updatedCatalog = addDenominationToCatalog(
+                        catalogJson,
+                        operatorKey,
+                        unitsField.text.toString(),
+                        priceField.text.toString()
+                    )
+                    val verifiedOperators = validateCatalog(updatedCatalog)
+                    val addedUnits = normalizeDigits(unitsField.text.toString())
+                        .replace('٫', '.').replace(',', '.').toDoubleOrNull()
+                        ?: error("قيمة الفئة غير صالحة")
+                    check(verifiedOperators[operator.type]?.denominations?.any {
+                        kotlin.math.abs(it.units - addedUnits) <= 0.000001
+                    } == true) { "لم تظهر الفئة الجديدة في قائمة الشركة" }
+                    check(persistCatalog(updatedCatalog)) { "تعذر حفظ الفئة الجديدة على الجهاز" }
+                    catalogJson = updatedCatalog
+                    operators = verifiedOperators
+                }.onSuccess {
+                    toast("تمت إضافة الفئة وحفظها. ستظهر الآن في قائمة البائع.")
+                    showPage("settings", remember = false)
+                }.onFailure {
+                    toast(it.message ?: "تعذرت إضافة الفئة")
+                }
+            }, matchWrap())
+        }
+
         pageBody.addView(text(
             if (Build.VERSION.SDK_INT >= 18)
                 "يتم تشفير بيانات الشريحة محلياً. لا تظهر الرموز بعد مغادرة هذه الشاشة."
