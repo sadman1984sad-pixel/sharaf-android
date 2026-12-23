@@ -16,6 +16,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -29,6 +31,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -61,7 +64,8 @@ private val C_PANEL = Color.rgb(20, 28, 43)
 private val C_RAISED = Color.rgb(27, 39, 58)
 private val C_TEXT = Color.rgb(220, 228, 242)
 private val C_MUTED = Color.rgb(154, 169, 192)
-private val C_BLUE = Color.rgb(120, 168, 255)
+private val C_BLUE = Color.rgb(190, 105, 255)
+private val C_PURPLE = Color.rgb(151, 55, 245)
 private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
 private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -109,11 +113,15 @@ class MainActivity : Activity() {
             .getOrElse { validateCatalog(DEFAULT_CATALOG_JSON) }
         records = storage.loadRecords()
         customers = storage.loadCustomers()
-        buildShell()
-        showPage("transfer", remember = false)
-        scheduleCatalogRefresh()
-        scheduleBalanceRefresh()
-        syncCatalogFromInternet(force = false, notifyUser = false)
+        showSplashScreen()
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing) return@postDelayed
+            buildShell()
+            showPage("transfer", remember = false)
+            scheduleCatalogRefresh()
+            scheduleBalanceRefresh()
+            syncCatalogFromInternet(force = false, notifyUser = false)
+        }, 3000L)
     }
 
     override fun onResume() {
@@ -124,6 +132,43 @@ class MainActivity : Activity() {
             customers = storage.loadCustomers()
             if (currentPage == "balances") showPage("balances", remember = false)
         }
+    }
+
+    private fun showSplashScreen() {
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackground(GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(7, 6, 18), Color.rgb(24, 8, 44), Color.rgb(7, 6, 18))
+            ))
+        }
+        // The launcher and splash deliberately use the exact same artwork.
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_sharaf_icon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "شرف لتحويل الاتصالات"
+        }
+        splash.addView(logo, LinearLayout.LayoutParams(dp(232), dp(232)).apply {
+            gravity = Gravity.CENTER
+        })
+        val slogan = TextView(this).apply {
+            text = "كل تحويل… بثقة ووضوح"
+            gravity = Gravity.CENTER
+            textSize = 18f
+            setTextColor(Color.rgb(220, 190, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setShadowLayer(dp(8).toFloat(), 0f, 0f, C_PURPLE)
+            setPadding(dp(8), dp(10), dp(8), dp(18))
+        }
+        splash.addView(slogan, LinearLayout.LayoutParams(-1, -2))
+        val versionName = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+                ?.substringBefore("-")?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "1.6"
+        splash.addView(text("الإصدار $versionName", 13f, C_MUTED, false), LinearLayout.LayoutParams(-1, -2))
+        setContentView(splash)
     }
 
     private fun buildShell() {
