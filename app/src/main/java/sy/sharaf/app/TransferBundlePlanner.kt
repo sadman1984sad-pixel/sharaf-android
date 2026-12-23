@@ -12,7 +12,10 @@ data class TransferBundlePlan(
     val difference: Double get() = plannedUnits - requestedUnits
 }
 
-/** Exact denomination combination first; otherwise the smallest reachable total above the request. */
+/**
+ * Finds the exact amount first, or the smallest amount above it, using no more
+ * than three transfer operations. Fewer operations win when totals are equal.
+ */
 fun planTransferBundle(
     denominations: List<Denomination>,
     requestedUnits: Double,
@@ -22,43 +25,53 @@ fun planTransferBundle(
     require(requestedUnits <= maxRequestedUnits) { "الكمية المطلوبة كبيرة جداً للتخطيط الآمن" }
 
     val valid = denominations.filter { it.units.isFinite() && it.units > 0.0 }
-        .distinctBy { BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP).movePointRight(2).intValueExact() }
+        .distinctBy {
+            BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP)
+                .movePointRight(2).intValueExact()
+        }
     require(valid.isNotEmpty()) { "لا توجد فئات صالحة لهذه الشركة" }
 
     val target = BigDecimal(requestedUnits.toString()).setScale(2, RoundingMode.HALF_UP)
         .movePointRight(2).intValueExact()
     val values = valid.map {
-        BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP).movePointRight(2).intValueExact()
+        BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP)
+            .movePointRight(2).intValueExact()
     }
     require(values.all { it > 0 }) { "توجد فئة رصيد غير صالحة" }
-    val limit = target + (values.maxOrNull() ?: error("لا توجد فئات"))
-    require(limit <= 2_000_000) { "مجال البحث أكبر من الحد الآمن" }
 
-    val bestCount = IntArray(limit + 1) { Int.MAX_VALUE }
-    val previous = IntArray(limit + 1) { -1 }
-    bestCount[0] = 0
-    for (sum in 1..limit) {
-        for (index in values.indices) {
-            val value = values[index]
-            if (value <= sum && bestCount[sum - value] != Int.MAX_VALUE) {
-                val candidate = bestCount[sum - value] + 1
-                if (candidate < bestCount[sum]) {
-                    bestCount[sum] = candidate
-                    previous[sum] = index
-                }
+    data class Candidate(val total: Int, val indexes: List<Int>)
+    var best: Candidate? = null
+
+    fun consider(total: Int, indexes: List<Int>) {
+        if (total < target) return
+        val current = best
+        if (current == null || total < current.total ||
+            (total == current.total && indexes.size < current.indexes.size)) {
+            best = Candidate(total, indexes)
+        }
+    }
+
+    // Combinations use non-decreasing indexes, so repeated denominations are allowed.
+    for (i in values.indices) {
+        val first = values[i]
+        consider(first, listOf(i))
+        for (j in i until values.size) {
+            val secondTotal = first + values[j]
+            consider(secondTotal, listOf(i, j))
+            for (k in j until values.size) {
+                val total = secondTotal + values[k]
+                consider(total, listOf(i, j, k))
             }
         }
     }
 
-    val totalCents = (target..limit).firstOrNull { bestCount[it] != Int.MAX_VALUE }
-        ?: throw IllegalArgumentException("تعذر تكوين مبلغ يساوي المطلوب أو يزيد عنه بالفئات المتاحة")
-    val chosen = mutableListOf<Denomination>()
-    var remaining = totalCents
-    while (remaining > 0) {
-        val index = previous[remaining]
-        check(index >= 0) { "تعذر إعادة بناء خطة التحويل" }
-        chosen += valid[index]
-        remaining -= values[index]
-    }
-    return TransferBundlePlan(chosen, target / 100.0, totalCents / 100.0, totalCents == target)
+    val chosen = best ?: throw IllegalArgumentException(
+        "تعذر تكوين الكمية المطلوبة بثلاث فئات أو أقل من الفئات المتاحة"
+    )
+    return TransferBundlePlan(
+        denominations = chosen.indexes.map { valid[it] },
+        requestedUnits = target / 100.0,
+        plannedUnits = chosen.total / 100.0,
+        exactMatch = chosen.total == target
+    )
 }
