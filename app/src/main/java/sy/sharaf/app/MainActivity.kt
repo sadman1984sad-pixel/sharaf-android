@@ -1137,6 +1137,7 @@ class MainActivity : Activity() {
         // on every digit typed into the recipient field.
         val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
         var applyingPhoneSuggestion = false
+        var updateCustomerMatch: (String) -> Unit = {}
 
         fun refreshPhoneSuggestions(rawPhone: String) {
             if (applyingPhoneSuggestion) return
@@ -1173,6 +1174,7 @@ class MainActivity : Activity() {
                             if (!suggestions.containsKey(number)) suggestions[number] = name
                         }
                         publishSuggestions()
+                        updateCustomerMatch(phoneInput.text.toString())
                     }
                 }
             } else if (!contactPermissionRequested) {
@@ -1182,7 +1184,7 @@ class MainActivity : Activity() {
             }
         }
 
-        fun refreshCustomerMatch(rawPhone: String) {
+        updateCustomerMatch = { rawPhone ->
             val phone = cleanSyrianPhone(rawPhone)
             val customer = if (phone.isBlank()) null else customerByPhone[phone]
             val deviceContactName = if (phone.isBlank()) null else contactNameByPhone[phone]
@@ -1226,7 +1228,7 @@ class MainActivity : Activity() {
                 phoneInput.setSelection(phoneInput.text.length)
                 phoneInput.dismissDropDown()
                 applyingPhoneSuggestion = false
-                refreshCustomerMatch(selectedPhone)
+                updateCustomerMatch(selectedPhone)
                 refreshPreview()
                 scheduleBundlePlansRefresh()
             }
@@ -1243,13 +1245,13 @@ class MainActivity : Activity() {
                     val idx = opEntries.indexOfFirst { it.type == found }
                     if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
                 }
-                refreshCustomerMatch(phone)
+                updateCustomerMatch(phone)
                 refreshPreview()
                 scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        refreshCustomerMatch(phoneInput.text.toString())
+        updateCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
         scheduleBundlePlansRefresh()
     }
