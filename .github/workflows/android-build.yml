@@ -61,10 +61,75 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
 
-      - name: Upload test APK
+      - name: Check for permanent release signing secrets
+        id: release-signing
+        shell: bash
+        env:
+          SHARAF_KEYSTORE_BASE64: ${{ secrets.SHARAF_KEYSTORE_BASE64 }}
+          SHARAF_STORE_PASSWORD: ${{ secrets.SHARAF_STORE_PASSWORD }}
+          SHARAF_KEY_ALIAS: ${{ secrets.SHARAF_KEY_ALIAS }}
+          SHARAF_KEY_PASSWORD: ${{ secrets.SHARAF_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$SHARAF_KEYSTORE_BASE64" && -n "$SHARAF_STORE_PASSWORD" && -n "$SHARAF_KEY_ALIAS" && -n "$SHARAF_KEY_PASSWORD" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Permanent release signing is configured."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Permanent release signing secrets are not configured; this run will publish a debug-only APK."
+          fi
+
+      - name: Sign APK with permanent Sharaf release key
+        if: steps.release-signing.outputs.available == 'true'
+        env:
+          SHARAF_KEYSTORE_BASE64: ${{ secrets.SHARAF_KEYSTORE_BASE64 }}
+          SHARAF_STORE_PASSWORD: ${{ secrets.SHARAF_STORE_PASSWORD }}
+          SHARAF_KEY_ALIAS: ${{ secrets.SHARAF_KEY_ALIAS }}
+          SHARAF_KEY_PASSWORD: ${{ secrets.SHARAF_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/sharaf-release-signing.jks"
+          UNSIGNED="$RUNNER_TEMP/sharaf-unsigned.apk"
+          ALIGNED="$RUNNER_TEMP/sharaf-aligned.apk"
+          OUTPUT="app/build/outputs/apk/release/Sharaf-1.9-Permanent-Signed.apk"
+          mkdir -p "$(dirname "$OUTPUT")"
+          printf '%s' "$SHARAF_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          cp app/build/outputs/apk/debug/app-debug.apk "$UNSIGNED"
+          zip -q -d "$UNSIGNED" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/SIG-*' || true
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-type JKS \
+            --ks-key-alias "$SHARAF_KEY_ALIAS" \
+            --ks-pass env:SHARAF_STORE_PASSWORD \
+            --key-pass env:SHARAF_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUTPUT" \
+            "$ALIGNED"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$OUTPUT" | tee "$RUNNER_TEMP/sharaf-signature.txt"
+          ACTUAL="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2); exit}' "$RUNNER_TEMP/sharaf-signature.txt" | tr -d ':')"
+          EXPECTED="$(printf '%s' '3B:38:F8:5A:C9:84:82:75:06:2E:38:20:9A:29:85:68:5D:4A:D5:9A:35:BE:6C:76:9D:F3:7C:52:5F:52:06:4F' | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          test "$ACTUAL" = "$EXPECTED"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$OUTPUT" | grep -F "package: name='sy.sharaf.app' versionCode='10' versionName='1.9'"
+          sha256sum "$OUTPUT"
+
+      - name: Upload debug-only test APK
+        if: steps.release-signing.outputs.available != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: sharaf-transfer-v1.9-android44-clipboard-verified
+          name: sharaf-transfer-v1.9-android44-debug-only
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload permanent-signed release APK
+        if: steps.release-signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sharaf-transfer-v1.9-permanent-signed
+          path: app/build/outputs/apk/release/Sharaf-1.9-Permanent-Signed.apk
+          if-no-files-found: error
+          retention-days: 30
