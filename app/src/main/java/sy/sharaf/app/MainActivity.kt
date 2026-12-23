@@ -1643,6 +1643,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderBalances() {
+        BalanceNotificationHelper.prepare(this)
         pageBody.addView(text("أرصدة الشرائح والمحاسبة", 20f, C_TEXT, true))
         pageBody.addView(text(
             "يمكن فحص الرصيد تلقائياً أو يدوياً. يحفظ شرف كل قراءة مؤكدة، ويحسب التحويلات والأرباح من سجل العمليات الناجحة فقط.",
