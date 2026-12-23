@@ -1035,7 +1035,7 @@ class MainActivity : Activity() {
             val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
             matches.forEach { customer ->
                 visiblePhoneSuggestionNumbers.add(cleanSyrianPhone(customer.phone))
-                phoneSuggestionAdapter.add("$" + query + "  •  " + customer.name + "  •  " + customer.phone)
+                phoneSuggestionAdapter.add(query + "  •  " + customer.name + "  •  " + customer.phone)
             }
             phoneSuggestionAdapter.notifyDataSetChanged()
             if (matches.isNotEmpty() && phoneInput.hasFocus()) {
