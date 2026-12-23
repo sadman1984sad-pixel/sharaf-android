@@ -711,10 +711,8 @@ class MainActivity : Activity() {
             if (op == null || target == null || !target.isFinite() || target <= 0.0) {
                 bundlePlansPanel.removeAllViews()
                 bundlePlansPanel.visibility = View.GONE
-                return
-            }
-
-            // Give the user time to finish typing; the combinatorial planner never
+            } else {
+                // Give the user time to finish typing; the combinatorial planner never
             // runs on the UI thread, so the keyboard and scrolling remain responsive.
             bundlePlansPanel.removeAllViews()
             bundlePlansPanel.addView(text("جارٍ تجهيز أفضل خطط التحويل…", 14f, C_MUTED, false), matchWrap())
@@ -754,6 +752,7 @@ class MainActivity : Activity() {
             }
             pendingBundlePlanRunnable = task
             bundlePlanHandler.postDelayed(task, 350L)
+            }
         }
 
         val autoFillSwitch = CheckBox(this).apply {
