@@ -87,6 +87,14 @@ fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
         OperatorCredentials()
     }
 
+fun findMatchingDenomination(operator: OperatorData?, raw: String): Denomination? {
+    val normalized = normalizeDigits(raw.trim()).replace('٫', '.').replace(',', '.')
+    val units = normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+    return operator?.denominations?.firstOrNull {
+        kotlin.math.abs(it.units - units) <= 0.000001
+    }
+}
+
 fun AppSettings.profitPercentFor(operatorKey: String): Double = when (operatorKey) {
     OperatorType.SYRIATEL.key -> syriatelProfitPercent
     else -> mtnProfitPercent
