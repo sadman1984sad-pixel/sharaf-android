@@ -1760,6 +1760,10 @@ class MainActivity : Activity() {
 
             card.addView(separator())
             card.addView(label("تنبيه الحد الأدنى للرصيد"))
+            card.addView(text(
+                "أدخل الحد بنفس الوحدة التي يعرض بها رد USSD رصيد هذه الشريحة.",
+                12f, C_MUTED, false
+            ))
             val thresholdInput = edit(
                 "حدد الحد الأدنى للرصيد (اتركه فارغاً لإيقاف التنبيه)",
                 false,
