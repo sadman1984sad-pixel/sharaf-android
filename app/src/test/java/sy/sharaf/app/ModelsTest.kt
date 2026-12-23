@@ -177,6 +177,95 @@ class ModelsTest {
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
+    @Test fun balanceThresholdAlertOnlyEmitsWhenEnteringLowStateOrThresholdChanges() {
+        assertEquals(true, shouldEmitBalanceThresholdAlert(5.0, 10.0, false, null))
+        assertEquals(false, shouldEmitBalanceThresholdAlert(5.0, 10.0, true, 10.0))
+        assertEquals(true, shouldEmitBalanceThresholdAlert(5.0, 8.0, true, 10.0))
+        assertEquals(false, shouldEmitBalanceThresholdAlert(12.0, 10.0, false, null))
+        assertEquals(false, shouldEmitBalanceThresholdAlert(Double.NaN, 10.0, false, null))
+    }
+
+    @Test fun balanceCheckHistorySerializesManualAndAutomaticReadings() {
+        val records = listOf(
+            BalanceCheckRecord(2L, "mtn", 125.5, 2000L, "automatic", "Balance 125.5"),
+            BalanceCheckRecord(1L, "syriatel", 40.0, 1000L, "manual", "رصيد 40")
+        )
+        val restored = deserializeBalanceChecks(serializeBalanceChecks(records))
+        assertEquals(records, restored)
+    }
+
+    @Test fun balanceCheckHistoryRejectsUnsupportedMethodsAndCompanies() {
+        val json = """[
+            {"id":1,"operatorKey":"unknown","amount":2,"checkedAt":1000,"method":"manual"},
+            {"id":2,"operatorKey":"mtn","amount":2,"checkedAt":1000,"method":"something"}
+        ]"""
+        assertEquals(emptyList<BalanceCheckRecord>(), deserializeBalanceChecks(json))
+    }
+
+    @Test fun findsCustomersByAnyThreeConsecutivePhoneDigits() {
+        val customers = listOf(
+            Customer("أحمد", "0931234567"),
+            Customer("محمد", "0949871234"),
+            Customer("ليلى", "0995550000")
+        )
+        assertEquals(
+            listOf("أحمد", "محمد"),
+            findCustomersByPhoneDigits(customers, "123").map { it.name }
+        )
+        assertEquals(
+            listOf("أحمد", "محمد"),
+            findCustomersByPhoneDigits(customers, "١٢٣").map { it.name }
+        )
+        assertEquals(emptyList<Customer>(), findCustomersByPhoneDigits(customers, "12"))
+    }
+
+    @Test fun partialPhoneLookupHonorsSuggestionLimitAndIgnoresFormatting() {
+        val customers = listOf(
+            Customer("أحمد", "+963 94 123 4567"),
+            Customer("محمود", "0931239999"),
+            Customer("رنا", "0991238888")
+        )
+        assertEquals(
+            listOf("أحمد", "محمود"),
+            findCustomersByPhoneDigits(customers, "123", limit = 2).map { it.name }
+        )
+    }
+
+    @Test fun directDenominationLookupMatchesTypedArabicAndWesternNumbers() {
+        val operator = OperatorData(
+            OperatorType.MTN, "MTN", listOf("094"), "USD",
+            listOf(Denomination(100.0, 0.83), Denomination(125.5, 1.04))
+        )
+        assertEquals(100.0, findMatchingDenomination(operator, "١٠٠")!!.units, 0.0001)
+        assertEquals(125.5, findMatchingDenomination(operator, "125.5")!!.units, 0.0001)
+        assertNull(findMatchingDenomination(operator, "100.01"))
+        assertNull(findMatchingDenomination(operator, ""))
+    }
+
+    @Test fun manuallyAddedDenominationsAreAvailableAndSortedForCarrier() {
+        val updated = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "mtn", "١٢٣٤", "١.٢٥")
+        val mtn = validateCatalog(updated).values.first { it.type.key == "mtn" }
+        val added = mtn.denominations.first { it.units == 1234.0 }
+        assertEquals(1.25, added.price, 0.0001)
+        assertEquals(mtn.denominations.map { it.units }.sorted(), mtn.denominations.map { it.units })
+    }
+
+    @Test fun duplicateManualDenominationIsRejectedEvenWithArabicDigits() {
+        val once = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "syriatel", "777", "800")
+        assertThrows(IllegalArgumentException::class.java) {
+            addDenominationToCatalog(once, "syriatel", "٧٧٧", "٨٠٠")
+        }
+    }
+
+    @Test fun manuallyAddedDenominationSurvivesRemoteCatalogRefresh() {
+        val local = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "mtn", "3333", "2.75")
+        val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":10,"price":0.09},{"units":15,"price":0.13}]}}}"""
+        val merged = validateCatalog(mergeRemoteDenominations(local, remote))
+        val mtn = merged.values.first { it.type.key == "mtn" }
+        assertEquals(2.75, mtn.denominations.first { it.units == 3333.0 }.price, 0.0001)
+        assert(mtn.denominations.any { it.units == 15.0 })
+    }
+
     @Test fun customerDirectoryNormalizesAndDeduplicatesByPhone() {
         val customers = addOrUpdateCustomer(
             addOrUpdateCustomer(emptyList(), "أحمد", "٠٩٤١٢٣٤٥٦٧"),

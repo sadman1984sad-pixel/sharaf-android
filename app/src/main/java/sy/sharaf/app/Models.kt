@@ -75,6 +75,9 @@ data class AppSettings(
     val mtnSimId: String = "",
     val balanceRefreshMinutes: Int = 60,
     val balanceAutoRefreshEnabled: Boolean = false,
+    // Optional per-carrier alert thresholds; null disables notifications for that carrier.
+    val mtnMinimumBalance: Double? = null,
+    val syriatelMinimumBalance: Double? = null,
     val darkMode: Boolean = true,
     val silentMode: Boolean = false,
     val autoFillDenomination: Boolean = true
@@ -86,6 +89,14 @@ fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
     } else {
         OperatorCredentials()
     }
+
+fun findMatchingDenomination(operator: OperatorData?, raw: String): Denomination? {
+    val normalized = normalizeDigits(raw.trim()).replace('٫', '.').replace(',', '.')
+    val units = normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+    return operator?.denominations?.firstOrNull {
+        kotlin.math.abs(it.units - units) <= 0.000001
+    }
+}
 
 fun AppSettings.profitPercentFor(operatorKey: String): Double = when (operatorKey) {
     OperatorType.SYRIATEL.key -> syriatelProfitPercent
@@ -103,6 +114,102 @@ data class BalanceSnapshot(
     val updatedAt: Long = 0L,
     val error: String = ""
 )
+
+data class BalanceAlert(
+    val id: Long,
+    val operatorKey: String,
+    val amount: Double,
+    val minimumBalance: Double,
+    val timestamp: Long
+)
+
+data class BalanceCheckRecord(
+    val id: Long,
+    val operatorKey: String,
+    val amount: Double,
+    val checkedAt: Long,
+    val method: String,
+    val responseText: String = ""
+)
+
+fun serializeBalanceChecks(records: List<BalanceCheckRecord>): String {
+    val array = JSONArray()
+    records.take(200).forEach { record ->
+        array.put(JSONObject().apply {
+            put("id", record.id)
+            put("operatorKey", record.operatorKey)
+            put("amount", record.amount)
+            put("checkedAt", record.checkedAt)
+            put("method", record.method)
+            put("responseText", record.responseText)
+        })
+    }
+    return array.toString()
+}
+
+fun deserializeBalanceChecks(json: String): List<BalanceCheckRecord> = runCatching {
+    val array = JSONArray(json)
+    List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        BalanceCheckRecord(
+            id = item.optLong("id"),
+            operatorKey = item.optString("operatorKey"),
+            amount = item.optDouble("amount", Double.NaN),
+            checkedAt = item.optLong("checkedAt"),
+            method = item.optString("method", "manual"),
+            responseText = item.optString("responseText", "")
+        )
+    }.filter {
+        it.operatorKey in setOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key) &&
+            it.amount.isFinite() && it.amount >= 0.0 && it.checkedAt > 0L &&
+            it.method in setOf("automatic", "manual")
+    }.sortedByDescending { it.checkedAt }.take(200)
+}.getOrDefault(emptyList())
+
+
+/** Notify only on entering the below-threshold state or when the seller changes the threshold. */
+fun shouldEmitBalanceThresholdAlert(
+    amount: Double,
+    minimumBalance: Double,
+    alertAlreadyActive: Boolean,
+    previousMinimumBalance: Double?
+): Boolean {
+    if (!amount.isFinite() || !minimumBalance.isFinite() || minimumBalance < 0.0) return false
+    val thresholdChanged = previousMinimumBalance == null ||
+        kotlin.math.abs(previousMinimumBalance - minimumBalance) > 0.000001
+    return amount <= minimumBalance && (!alertAlreadyActive || thresholdChanged)
+}
+
+fun serializeBalanceAlerts(alerts: List<BalanceAlert>): String {
+    val array = JSONArray()
+    alerts.take(100).forEach { alert ->
+        array.put(JSONObject().apply {
+            put("id", alert.id)
+            put("operatorKey", alert.operatorKey)
+            put("amount", alert.amount)
+            put("minimumBalance", alert.minimumBalance)
+            put("timestamp", alert.timestamp)
+        })
+    }
+    return array.toString()
+}
+
+fun deserializeBalanceAlerts(json: String): List<BalanceAlert> = runCatching {
+    val array = JSONArray(json)
+    List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        BalanceAlert(
+            id = item.optLong("id"),
+            operatorKey = item.optString("operatorKey"),
+            amount = item.optDouble("amount", Double.NaN),
+            minimumBalance = item.optDouble("minimumBalance", Double.NaN),
+            timestamp = item.optLong("timestamp")
+        )
+    }.filter {
+        it.operatorKey in setOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key) &&
+            it.amount.isFinite() && it.minimumBalance.isFinite() && it.timestamp > 0L
+    }.sortedByDescending { it.timestamp }.take(100)
+}.getOrDefault(emptyList())
 
 fun normalizeDigits(value: String): String = value.map { ch ->
     when (ch) {
@@ -142,6 +249,23 @@ fun deserializeCustomers(json: String): List<Customer> = runCatching {
         .distinctBy { it.phone }
         .sortedBy { it.name.lowercase(Locale.ROOT) }
 }.getOrDefault(emptyList())
+
+fun findCustomersByPhoneDigits(
+    customers: List<Customer>,
+    rawDigits: String,
+    limit: Int = 20
+): List<Customer> {
+    val query = normalizeDigits(rawDigits).filter { it.isDigit() }
+    if (query.length < 3 || limit <= 0) return emptyList()
+    return customers.asSequence()
+        .filter { customer ->
+            val number = normalizeDigits(cleanSyrianPhone(customer.phone)).filter { it.isDigit() }
+            number.contains(query)
+        }
+        .distinctBy { cleanSyrianPhone(it.phone) }
+        .take(limit)
+        .toList()
+}
 
 fun addOrUpdateCustomer(customers: List<Customer>, nameRaw: String, phoneRaw: String): List<Customer> {
     val name = nameRaw.trim()
@@ -467,13 +591,25 @@ fun addOrUpdateOperator(jsonText: String, keyRaw: String, nameRaw: String, prefi
 }
 
 fun addDenominationToCatalog(jsonText: String, operatorKey: String, unitsRaw: String, priceRaw: String): String {
-    val units = unitsRaw.replace(',', '.').toDoubleOrNull()
-    val price = priceRaw.replace(',', '.').toDoubleOrNull()
-    require(units != null && units.isFinite() && units > 0 && price != null && price.isFinite() && price >= 0) { "أدخل كمية وسعراً صحيحين" }
+    fun parseAmount(raw: String): Double? = normalizeDigits(raw.trim())
+        .replace('٫', '.')
+        .replace(',', '.')
+        .toDoubleOrNull()
+
+    val units = parseAmount(unitsRaw)
+    val price = parseAmount(priceRaw)
+    require(units != null && units.isFinite() && units > 0 &&
+        price != null && price.isFinite() && price >= 0) {
+        "أدخل كمية وسعراً صحيحين"
+    }
     val root = JSONObject(jsonText)
     val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
     val denoms = operator.getJSONArray("denominations")
-    for (i in 0 until denoms.length()) require(kotlin.math.abs(denoms.getJSONObject(i).getDouble("units") - units) > 0.000001) { "هذه الفئة موجودة مسبقاً" }
+    for (i in 0 until denoms.length()) {
+        require(kotlin.math.abs(denoms.getJSONObject(i).getDouble("units") - units) > 0.000001) {
+            "هذه الفئة موجودة مسبقاً"
+        }
+    }
     denoms.put(JSONObject().put("units", units).put("price", price))
     return root.toString(2)
 }

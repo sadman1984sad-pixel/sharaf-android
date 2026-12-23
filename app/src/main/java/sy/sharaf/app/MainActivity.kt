@@ -29,6 +29,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
+import android.widget.AutoCompleteTextView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -208,36 +209,42 @@ class MainActivity : Activity() {
             setBackgroundColor(C_BG)
             setRtlCompat(this, true)
         }
+        // Keep one compact header so more of the simple transfer screen remains
+        // visible on older Samsung Duos displays.
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
             setBackgroundColor(C_BG)
         }
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(text("شرف", 24f, C_TEXT, true))
-        brand.addView(text("أداة تحويل الرصيد", 12f, C_MUTED, false))
         val menuButton = navButton("☰") { showSideMenu() }
-        bar.addView(menuButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
-        bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        pageTitle = text("التحويل", 15f, C_BLUE, true)
-        bar.addView(pageTitle)
-        backButton = navButton("رجوع") { navigateBack() }
-        bar.addView(backButton, LinearLayout.LayoutParams(dp(80), dp(48)).apply { leftMargin = dp(8) })
-        root.addView(bar)
-
-        val appearanceRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(2), dp(12), dp(8))
+        bar.addView(menuButton, LinearLayout.LayoutParams(dp(42), dp(44)).apply {
+            rightMargin = dp(6)
+        })
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        appearanceRow.addView(navButton(if (settings.silentMode) "الصامت: مفعّل" else "الصامت: متوقف") {
-            toggleSilentMode()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
-        appearanceRow.addView(navButton(if (settings.darkMode) "المظهر: داكن" else "المظهر: فاتح") {
+        brand.addView(text("شرف", 22f, C_TEXT, true))
+        bar.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        pageTitle = text("التحويل", 16f, C_BLUE, true)
+        bar.addView(pageTitle, LinearLayout.LayoutParams(-2, -2).apply {
+            leftMargin = dp(6)
+        })
+        val themeButton = navButton(if (settings.darkMode) "☼" else "☾") {
             toggleDarkMode()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(4) })
-        root.addView(appearanceRow)
+        }.apply {
+            textSize = 23f
+            contentDescription = "تبديل المظهر"
+        }
+        bar.addView(themeButton, LinearLayout.LayoutParams(dp(42), dp(44)).apply {
+            leftMargin = dp(4)
+        })
+        backButton = navButton("رجوع") { navigateBack() }
+        bar.addView(backButton, LinearLayout.LayoutParams(dp(66), dp(44)).apply {
+            leftMargin = dp(4)
+        })
+        root.addView(bar)
 
         val divider = View(this).apply { setBackgroundColor(C_RAISED) }
         root.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
@@ -249,7 +256,7 @@ class MainActivity : Activity() {
         }
         pageBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(24))
+            setPadding(dp(12), dp(8), dp(12), dp(16))
         }
         scroll.addView(pageBody)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -304,6 +311,14 @@ class MainActivity : Activity() {
             confirmAndOpenDialer("إهداء الرصيد", SYRIATEL_GIFT_BALANCE_CODE)
         }, matchWrap())
         panel.addView(separator())
+        panel.addView(button(if (settings.silentMode) "إيقاف الوضع الصامت" else "تفعيل الوضع الصامت") {
+            drawer.dismiss()
+            toggleSilentMode()
+        }, matchWrap())
+        panel.addView(button(if (settings.darkMode) "التبديل إلى المظهر الفاتح" else "التبديل إلى المظهر الداكن") {
+            drawer.dismiss()
+            toggleDarkMode()
+        }, matchWrap())
         panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
         // Make the complete drawer usable on compact and older phone displays.
         val menuScroll = ScrollView(this).apply {
@@ -585,18 +600,33 @@ class MainActivity : Activity() {
     }
 
     private fun renderTransfer() {
-        pageBody.addView(text("التحويل السريع", 18f, C_TEXT, true))
+        pageBody.addView(text("التحويل السريع", 20f, C_TEXT, true))
         pageBody.addView(label("رقم الهاتف"))
-        val phoneInput = edit("09xxxxxxxx", false, InputType.TYPE_CLASS_PHONE).apply {
+        val phoneSuggestionAdapter = ArrayAdapter<String>(
+            this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
+        )
+        val visiblePhoneSuggestionNumbers = mutableListOf<String>()
+        val phoneInput = AutoCompleteTextView(this).apply {
+            hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+            textSize = 22f
+            inputType = InputType.TYPE_CLASS_PHONE
             setTextDirectionCompat(this, false)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
             keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹+")
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            minHeight = dp(64)
+            background = rounded(C_PANEL, 10)
+            threshold = 3
+            setAdapter(phoneSuggestionAdapter)
+            setDropDownBackgroundDrawable(rounded(C_PANEL, 8))
             if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
         }
         pendingTransferPhone = ""
         pageBody.addView(phoneInput, matchWrap())
 
-        val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 12f, C_MUTED, false)
+        val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
         val addCustomerForPhone = button("إضافة اسم لهذا الرقم") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
@@ -611,13 +641,30 @@ class MainActivity : Activity() {
         val opSpinner = spinner(opEntries.map { it.name })
         pageBody.addView(opSpinner, matchWrap())
 
-        val bundleTargetInput = edit("مثال: 2000", false,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
-            textSize = 21f
+        val categoryAdapter = ArrayAdapter<String>(
+            this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
+        )
+        val bundleTargetInput = AutoCompleteTextView(this).apply {
+            hint = "اختر فئة أو اكتب المبلغ"
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+            textSize = 23f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹.,٫")
             minHeight = dp(64)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = rounded(C_PANEL, 10)
+            setTextDirectionCompat(this, false)
+            threshold = 0
+            completionHint = "الفئات المتاحة"
+            setAdapter(categoryAdapter)
+            setDropDownBackgroundDrawable(rounded(C_PANEL, 8))
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && categoryAdapter.count > 0) post { showDropDown() }
+            }
         }
-        pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
+        pageBody.addView(label("الفئات — اختر من القائمة أو اكتب المبلغ"))
         pageBody.addView(bundleTargetInput, matchWrap())
         val notesInput = edit("ملاحظة اختيارية للتحويل", false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
@@ -648,52 +695,69 @@ class MainActivity : Activity() {
                 bundlePlansPanel.visibility = View.VISIBLE
                 return
             }
-            bundlePlansPanel.addView(text("خطط تقسيم الرصيد المقترحة", 19f, C_BLUE, true), matchWrap())
+            bundlePlansPanel.addView(text("خطة التحويل", 20f, C_BLUE, true), matchWrap())
+            bundlePlansPanel.addView(text(
+                "يمكن تنفيذ الخطة كاملة بالتتابع. سيطلب شرف تأكيد نتيجة كل تحويل قبل الانتقال إلى التالي.",
+                13f, C_MUTED, false
+            ), matchWrap())
             plans.forEachIndexed { planIndex, plan ->
                 val tagKey = "${phone}|${op.type.key}|${formatPlainNumber(target)}|${planIndex}"
                 if (bundleTags.size > 80) bundleTags.clear()
                 val bundleTag = bundleTags.getOrPut(tagKey) {
                     "SHARAF_BUNDLE_${System.currentTimeMillis()}_${planIndex}_${(1000..9999).random()}"
                 }
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = rounded(C_PANEL, 12)
+                if (planIndex > 0) bundlePlansPanel.addView(separator())
+
+                val titleRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                 }
-                val match = if (plan.exactMatch) "مطابق تماماً" else "زيادة ${formatPlainNumber(plan.difference)} وحدة"
-                card.addView(text("الخطة ${planIndex + 1}  •  ${plan.denominations.size} تحويلات", 17f, C_TEXT, true), matchWrap())
-                card.addView(text(
-                    "المطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة  •  المجموع: ${formatPlainNumber(plan.plannedUnits)} وحدة\n$match",
-                    14f, C_BLUE, true
-                ), matchWrap())
+                titleRow.addView(text("الخطة ${planIndex + 1}", 18f, C_TEXT, true),
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                titleRow.addView(text("${formatPlainNumber(plan.plannedUnits)} وحدة", 22f, C_BLUE, true))
+                bundlePlansPanel.addView(titleRow, matchWrap())
+                val match = if (plan.exactMatch) "مطابقة للكمية المطلوبة" else
+                    "زيادة ${formatPlainNumber(plan.difference)} وحدة عن المطلوب"
+                bundlePlansPanel.addView(text(match, 15f, C_MUTED, false), matchWrap())
+
                 plan.denominations.forEachIndexed { index, denomination ->
                     val item = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(3), 0, dp(3))
+                    }
+                    val details = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(8), dp(6), dp(8), dp(6))
-                        background = rounded(C_RAISED, 9)
                     }
-                    item.addView(text("${index + 1}) ${denomination.formatUnits()} وحدة", 17f, C_TEXT, true), matchWrap())
+                    details.addView(text("${index + 1} ـ ${denomination.formatUnits()} وحدة", 20f, C_TEXT, true),
+                        matchWrap())
                     val transferCode = buildCode(op, phone, denomination)
-                    item.addView(text(
-                        if (transferCode.isBlank()) "أكمل بيانات الشركة في الإعدادات لإظهار الكود" else transferCode,
-                        13f, C_BLUE, true
+                    details.addView(text(
+                        if (transferCode.isBlank()) "أكمل بيانات الشركة لإظهار الكود" else transferCode,
+                        15f, C_BLUE, true
                     ), matchWrap())
-                    item.addView(button("تحويل بهذه الكمية") {
+                    item.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                    item.addView(button("تحويل") {
                         launchSingleBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, index) {
                             scheduleBundlePlansRefresh()
                         }
-                    }, LinearLayout.LayoutParams(-1, dp(54)))
-                    card.addView(item, matchWrap())
+                    }, LinearLayout.LayoutParams(dp(104), -2))
+                    bundlePlansPanel.addView(item, matchWrap())
                 }
-                card.addView(button("اعتماد الخطة ${planIndex + 1} وبدء التحويل") {
+
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                actions.addView(button("تحويل الخطة كاملة") {
                     if (!isValidSyrianMobile(phone)) toast("أدخل رقم هاتف سوري صحيحاً أولاً")
                     else launchBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, 0)
-                }, matchWrap())
-                card.addView(button("تعديل تفاصيل الخطة ${planIndex + 1}") {
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                actions.addView(button("تعديل") {
                     showBundlePlanDialog(phone, op, plan, notesInput.text.toString().trim(), bundleTag)
-                }, matchWrap())
-                bundlePlansPanel.addView(card, matchWrap())
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                bundlePlansPanel.addView(actions, matchWrap())
             }
             bundlePlansPanel.visibility = View.VISIBLE
         }
@@ -707,8 +771,10 @@ class MainActivity : Activity() {
 
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
-            if (op == null || target == null || !target.isFinite() || target <= 0.0) {
+            val target = normalizeDigits(bundleTargetInput.text.toString())
+                .replace('٫', '.').replace(',', '.').toDoubleOrNull()
+            val isDirectCategory = findMatchingDenomination(op, bundleTargetInput.text.toString()) != null
+            if (op == null || target == null || !target.isFinite() || target <= 0.0 || isDirectCategory) {
                 bundlePlansPanel.removeAllViews()
                 bundlePlansPanel.visibility = View.GONE
             } else {
@@ -755,16 +821,7 @@ class MainActivity : Activity() {
             }
         }
 
-        val autoFillSwitch = CheckBox(this).apply {
-            text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
-            textSize = 19f
-            minHeight = dp(52)
-            setTextColor(C_TEXT)
-            isChecked = settings.autoFillDenomination
-            setPadding(0, dp(8), 0, dp(8))
-            setSoundEffectsEnabled(!settings.silentMode)
-        }
-        pageBody.addView(autoFillSwitch, matchWrap())
+        // Keep the side-by-side layout on wide screens and stack it on compact Duos displays.
         val compactWidth = isCompactWidth()
         val balancePriceRow = LinearLayout(this).apply {
             orientation = if (compactWidth) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -776,9 +833,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = rounded(C_PANEL, 12)
         }
-        balanceColumn.addView(label("الرصيد / الفئة"))
-        val denomSpinner = spinner(emptyList())
-        balanceColumn.addView(denomSpinner, matchWrap())
+        balanceColumn.addView(label("الرصيد"))
         val priceColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -786,10 +841,10 @@ class MainActivity : Activity() {
         }
         priceColumn.addView(label("السعر النهائي"))
         val balanceText = text("—", 22f, C_TEXT, true)
-        balanceColumn.addView(balanceText)
+        balanceColumn.addView(balanceText.apply { textSize = 25f; gravity = Gravity.CENTER })
         val priceText = text("—", 22f, C_BLUE, true)
-        priceColumn.addView(priceText)
-        val breakdown = text("يُحسب وفق إعداداتك", 10f, C_MUTED, false)
+        priceColumn.addView(priceText.apply { textSize = 23f; gravity = Gravity.CENTER })
+        val breakdown = text("يُحسب وفق إعداداتك", 13f, C_MUTED, false)
         priceColumn.addView(breakdown)
         val balanceParams = if (compactWidth) {
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
@@ -829,11 +884,13 @@ class MainActivity : Activity() {
         val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val denom = op?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
+            val denom = findMatchingDenomination(op, bundleTargetInput.text.toString())
             val code = buildCode(op, phone, denom)
             val note = notesInput.text.toString().trim()
-            if (!isValidSyrianMobile(phone) || op == null || denom == null) {
-                toast("تحقق من رقم الهاتف والشركة وفئة الرصيد")
+            if (!isValidSyrianMobile(phone) || op == null) {
+                toast("تحقق من رقم الهاتف والشركة")
+            } else if (denom == null) {
+                toast("هذه ليست فئة مباشرة؛ اختر فئة من القائمة أو استخدم إحدى خطط التحويل")
             } else if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
                 toast("أدخل الرقم السري في إعدادات MTN أولاً")
                 navigateToSettingsSection("mtn")
@@ -885,7 +942,8 @@ class MainActivity : Activity() {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
-            val denom = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
+            val typedCategory = bundleTargetInput.text.toString()
+            val denom = findMatchingDenomination(selected, typedCategory)
             val generatedCode = if (phone.isNotBlank() && selected != null && denom != null)
                 buildCode(selected, phone, denom) else ""
             codePreview.tag = generatedCode.takeIf {
@@ -896,7 +954,8 @@ class MainActivity : Activity() {
             codePreview.text = when {
                 phone.isBlank() -> "أدخل رقم الهاتف لعرض كود التحويل"
                 selected == null -> "اختر شركة الاتصالات"
-                denom == null -> "اختر فئة الرصيد"
+                typedCategory.isBlank() -> "اختر فئة من القائمة أو اكتب المبلغ"
+                denom == null -> "هذه الكمية ليست فئة مباشرة؛ اختر خطة التحويل أدناه"
                 generatedCode.isBlank() -> "أكمل بيانات الشركة السرية في الإعدادات لعرض الكود"
                 else -> generatedCode
             }
@@ -904,14 +963,10 @@ class MainActivity : Activity() {
                 balanceText.text = "—"
                 priceText.text = "—"
                 breakdown.text = "اختر الشركة أولاً"
-            } else if (denomSpinner.selectedItemPosition <= 0 || denom == null) {
-                balanceText.text = "—"
+            } else if (denom == null) {
+                balanceText.text = if (typedCategory.isBlank()) "—" else typedCategory
                 priceText.text = "—"
-                breakdown.text = selected.name + " • اختر فئة الرصيد"
-            } else if (!autoFillSwitch.isChecked) {
-                balanceText.text = "—"
-                priceText.text = "—"
-                breakdown.text = "التعبئة التلقائية متوقفة"
+                breakdown.text = "لا توجد فئة مطابقة؛ استخدم خطط التحويل"
             } else {
                 val price = calculatePrice(selected, denom)
                 balanceText.text = denom.formatUnits()
@@ -924,14 +979,13 @@ class MainActivity : Activity() {
 
         fun updateDenominations(operatorIndex: Int) {
             val op = opEntries.getOrNull(operatorIndex)
-            val categoryLabels = op?.denominations?.map { d ->
-                val price = calculatePrice(op, d)?.third
-                if (price == null) d.formatUnits() + " وحدة"
-                else d.formatUnits() + " وحدة • " + formatPlainNumber(price) + " ل.س"
-            } ?: emptyList()
-            val labels = listOf("اختر فئة الرصيد") + categoryLabels
-            denomSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-            denomSpinner.setSelection(0)
+            val categoryLabels = op?.denominations?.map { it.formatUnits() }.orEmpty()
+            categoryAdapter.clear()
+            categoryAdapter.addAll(categoryLabels)
+            categoryAdapter.notifyDataSetChanged()
+            bundleTargetInput.setText("", false)
+            bundlePlansPanel.removeAllViews()
+            bundlePlansPanel.visibility = View.GONE
             refreshPreview()
         }
 
@@ -942,22 +996,60 @@ class MainActivity : Activity() {
                 scheduleBundlePlansRefresh()
             }
         }
+        bundleTargetInput.setOnItemClickListener { parent, _, position, _ ->
+            val selectedValue = parent.getItemAtPosition(position).toString()
+            bundleTargetInput.setText(selectedValue, false)
+            bundleTargetInput.setSelection(selectedValue.length)
+            refreshPreview()
+            scheduleBundlePlansRefresh()
+        }
         bundleTargetInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val raw = s?.toString().orEmpty()
+                val normalized = normalizeDigits(raw).replace('٫', '.')
+                if (normalized != raw) {
+                    bundleTargetInput.setText(normalized)
+                    bundleTargetInput.setSelection(normalized.length)
+                    return
+                }
+                refreshPreview()
                 scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        denomSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                refreshPreview()
-            }
-        }
         // Build the phone lookup once per screen instead of scanning the full customer list
         // on every digit typed into the recipient field.
         val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
+        var applyingPhoneSuggestion = false
+
+        fun refreshPhoneSuggestions(rawPhone: String) {
+            if (applyingPhoneSuggestion) return
+            // Keep the user's numeral script in the suggestion prefix so Android's
+            // built-in autocomplete filter also works while typing Arabic-Indic digits.
+            val rawQuery = rawPhone.filter { it.isDigit() }
+            val query = normalizeDigits(rawQuery)
+            phoneSuggestionAdapter.clear()
+            visiblePhoneSuggestionNumbers.clear()
+            if (query.length < 3) {
+                phoneInput.dismissDropDown()
+                return
+            }
+            val matches = findCustomersByPhoneDigits(customers, query, limit = 20)
+            matches.forEach { customer ->
+                visiblePhoneSuggestionNumbers.add(cleanSyrianPhone(customer.phone))
+                phoneSuggestionAdapter.add(rawQuery + "  •  " + customer.name + "  •  " + customer.phone)
+            }
+            phoneSuggestionAdapter.notifyDataSetChanged()
+            if (matches.isNotEmpty() && phoneInput.hasFocus()) {
+                phoneInput.post {
+                    if (!applyingPhoneSuggestion && phoneInput.hasFocus()) phoneInput.showDropDown()
+                }
+            } else {
+                phoneInput.dismissDropDown()
+            }
+        }
+
         fun refreshCustomerMatch(rawPhone: String) {
             val phone = cleanSyrianPhone(rawPhone)
             val customer = if (phone.isBlank()) null else customerByPhone[phone]
@@ -985,23 +1077,26 @@ class MainActivity : Activity() {
             }
         }
 
-        autoFillSwitch.setOnCheckedChangeListener { _, checked ->
-            if (settings.autoFillDenomination != checked) {
-                if (persistUiSettings(settings.copy(autoFillDenomination = checked))) refreshPreview()
-                else {
-                    autoFillSwitch.setOnCheckedChangeListener(null)
-                    autoFillSwitch.isChecked = settings.autoFillDenomination
-                    autoFillSwitch.setOnCheckedChangeListener { _, value ->
-                        if (persistUiSettings(settings.copy(autoFillDenomination = value))) refreshPreview()
-                    }
-                }
-            } else refreshPreview()
+        phoneInput.setOnItemClickListener { _, _, position, _ ->
+            val selectedPhone = visiblePhoneSuggestionNumbers.getOrNull(position)
+            if (!selectedPhone.isNullOrBlank()) {
+                applyingPhoneSuggestion = true
+                phoneInput.setText(selectedPhone, false)
+                phoneInput.setSelection(phoneInput.text.length)
+                phoneInput.dismissDropDown()
+                applyingPhoneSuggestion = false
+                refreshCustomerMatch(selectedPhone)
+                refreshPreview()
+                scheduleBundlePlansRefresh()
+            }
         }
 
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val phone = cleanSyrianPhone(s.toString())
+                val rawPhone = s?.toString().orEmpty()
+                refreshPhoneSuggestions(rawPhone)
+                val phone = cleanSyrianPhone(rawPhone)
                 val found = detectOperator(phone, operators)
                 if (found != null) {
                     val idx = opEntries.indexOfFirst { it.type == found }
@@ -1548,27 +1643,45 @@ class MainActivity : Activity() {
     }
 
     private fun renderBalances() {
-        pageBody.addView(text("أرصدة الشرائح والمحاسبة", 19f, C_TEXT, true))
-        pageBody.addView(text("يعرض شرف آخر رد وصل من شبكة كل شركة، وإجمالي الرصيد الذي حوّلته العمليات الناجحة المسجلة داخل التطبيق.", 12f, C_MUTED, false))
+        BalanceNotificationHelper.prepare(this)
+        pageBody.addView(text("أرصدة الشرائح والمحاسبة", 20f, C_TEXT, true))
+        pageBody.addView(text(
+            "يمكن فحص الرصيد تلقائياً أو يدوياً. يحفظ شرف كل قراءة مؤكدة، ويحسب التحويلات والأرباح من سجل العمليات الناجحة فقط.",
+            14f, C_MUTED, false
+        ))
 
         fun addCarrierCard(key: String, title: String) {
             val snapshot = storage.loadBalanceSnapshot(key)
-            val transferred = records.filter { it.operator.key == key && it.status == TransferStatus.SUCCEEDED }.sumOf { it.units }
+            val carrierRecords = records.filter { it.operator.key == key && it.status == TransferStatus.SUCCEEDED }
+            val transferred = carrierRecords.sumOf { it.units }
+            val profit = carrierRecords.sumOf { it.profitSyp }
             val pending = records.count { it.operator.key == key && it.status == TransferStatus.PENDING }
+            val currentCredentials = settings.credentialsFor(key)
+            val savedSimId = if (key == OperatorType.MTN.key) settings.mtnSimId else settings.syriatelSimId
+            val minimum = if (key == OperatorType.MTN.key) settings.mtnMinimumBalance else settings.syriatelMinimumBalance
             val card = cardColumn()
-            card.addView(text(title, 17f, C_TEXT, true))
+
+            card.addView(text(title, 19f, C_TEXT, true))
             card.addView(text(
-                snapshot.amount?.let { "الرصيد المتبقي حسب رد الشبكة: ${formatPlainNumber(it)}" }
-                    ?: "الرصيد الرقمي: لم يُستخرج بعد",
-                15f, C_BLUE, true
+                snapshot.amount?.let { "الرصيد المتبقي حسب آخر رد من الشبكة: ${formatPlainNumber(it)}" }
+                    ?: "الرصيد المتبقي: لم تُسجل قراءة رقمية بعد",
+                16f, C_BLUE, true
             ))
-            card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 13f, C_TEXT, false))
+            if (snapshot.updatedAt > 0L) {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(snapshot.updatedAt))
+                card.addView(text(
+                    if (snapshot.amount != null) "آخر قراءة رقمية مؤكدة: $stamp" else "آخر رد من الشركة (لم يُستخرج منه رقم): $stamp",
+                    12f, C_MUTED, false
+                ))
+            }
+            card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 14f, C_TEXT, true))
+            card.addView(text("الربح المحقق من هذه الشركة: ${formatPlainNumber(profit)} ل.س", 14f, C_BLUE, true))
             card.addView(text("عمليات بانتظار التأكيد: $pending", 12f, C_MUTED, false))
 
-            val currentCredentials = settings.credentialsFor(key)
+            card.addView(separator())
             card.addView(label("كود الاستعلام عن رصيد هذه الشريحة"))
             val balanceCodeInput = edit(
-                "أدخل كود USSD للاستعلام عن الرصيد",
+                "أدخل كود USSD الذي تزودك به الشركة",
                 false,
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             ).apply {
@@ -1577,14 +1690,10 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
             }
             card.addView(balanceCodeInput, matchWrap())
-            card.addView(text(
-                "أدخل الكود الذي يزوّدك به موزع الشركة. يُحفظ بشكل مشفّر ويُستخدم للاستعلام اليدوي والتلقائي.",
-                11f, C_MUTED, false
-            ))
             card.addView(button("حفظ كود استعلام الشريحة") {
                 val code = balanceCodeInput.text.toString().trim()
-                if (code.isBlank()) {
-                    toast("أدخل كود الاستعلام أولاً")
+                if (code.isBlank() || code.length > 120 || code.any { it.isWhitespace() }) {
+                    toast("أدخل كود USSD صحيحاً")
                 } else {
                     val updatedCredentials = currentCredentials.copy(balanceQueryCode = code)
                     val updatedMap = settings.operatorCredentials.toMutableMap().apply {
@@ -1593,78 +1702,215 @@ class MainActivity : Activity() {
                     val updatedSettings = settings.copy(operatorCredentials = updatedMap)
                     if (storage.saveSettings(updatedSettings)) {
                         settings = storage.loadSettings()
-                        val savedCode = settings.credentialsFor(key).balanceQueryCode
-                        if (savedCode == code) {
+                        if (settings.credentialsFor(key).balanceQueryCode == code) {
                             toast("تم حفظ كود الاستعلام مشفّراً لشريحة $title")
-                        } else {
-                            toast("لم يتم التحقق من حفظ كود الاستعلام")
-                        }
+                            showPage("balances")
+                        } else toast("لم يتم التحقق من حفظ كود الاستعلام")
+                    } else toast("تعذر حفظ كود الاستعلام. تحقق من إعداد التخزين الآمن.")
+                }
+            }, matchWrap())
+
+            card.addView(button("فتح كود الاستعلام يدوياً") {
+                val code = balanceCodeInput.text.toString().trim()
+                if (code.isBlank()) {
+                    toast("أدخل كود الاستعلام واحفظه أولاً")
+                } else {
+                    runCatching { executeUssdCall(this, code, savedSimId, directCallAllowed = false) }
+                        .onFailure { toast(it.message ?: "تعذر فتح شاشة الاتصال") }
+                }
+            }, matchWrap())
+
+            val manualAmountInput = edit(
+                "اكتب الرصيد الذي ظهر من الشركة",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            )
+            manualAmountInput.textSize = 21f
+            card.addView(label("إدخال الرصيد يدوياً بعد ظهور رد الشركة"))
+            card.addView(manualAmountInput, matchWrap())
+            card.addView(button("حفظ قراءة الرصيد اليدوية") {
+                val raw = normalizeDigits(manualAmountInput.text.toString())
+                    .replace('٫', '.').replace(',', '.')
+                val amount = raw.toDoubleOrNull()
+                if (amount == null || !amount.isFinite() || amount < 0.0) {
+                    toast("أدخل قيمة رصيد صحيحة كما ظهرت من الشركة")
+                } else {
+                    val checkedAt = System.currentTimeMillis()
+                    val response = "إدخال يدوي من البائع"
+                    val snapshotSaved = storage.saveBalanceSnapshot(
+                        BalanceSnapshot(key, response, amount, checkedAt, "")
+                    )
+                    val historySaved = storage.appendBalanceCheck(
+                        BalanceCheckRecord(checkedAt, key, amount, checkedAt, "manual", response)
+                    )
+                    if (!snapshotSaved || !historySaved) {
+                        toast("تعذر حفظ قراءة الرصيد اليدوية")
                     } else {
-                        toast("تعذر حفظ كود الاستعلام. تحقق من إعداد التخزين الآمن.")
+                        if (storage.shouldNotifyBalanceThreshold(key, amount, minimum) && minimum != null) {
+                            storage.appendBalanceAlert(
+                                BalanceAlert(checkedAt, key, amount, minimum, checkedAt)
+                            )
+                            runCatching { BalanceNotificationHelper.show(this, key, amount, minimum) }
+                        }
+                        toast("تم حفظ الرصيد اليدوي في سجل الفحوصات")
+                        showPage("balances")
                     }
                 }
-            })
+            }, matchWrap())
+
+            card.addView(separator())
+            card.addView(label("تنبيه الحد الأدنى للرصيد"))
+            card.addView(text(
+                "أدخل الحد بنفس الوحدة التي يعرض بها رد USSD رصيد هذه الشريحة.",
+                12f, C_MUTED, false
+            ))
+            val thresholdInput = edit(
+                "حدد الحد الأدنى للرصيد (اتركه فارغاً لإيقاف التنبيه)",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            ).apply {
+                minimum?.let { setText(formatPlainNumber(it)) }
+                textSize = 20f
+            }
+            card.addView(thresholdInput, matchWrap())
+            card.addView(button("حفظ الحد الأدنى لشريحة $title") {
+                val raw = normalizeDigits(thresholdInput.text.toString().trim())
+                    .replace('٫', '.').replace(',', '.')
+                val value = if (raw.isBlank()) null else raw.toDoubleOrNull()
+                if (raw.isNotBlank() && (value == null || !value.isFinite() || value < 0.0)) {
+                    toast("أدخل حداً أدنى صحيحاً أو اترك الحقل فارغاً")
+                } else {
+                    val updated = if (key == OperatorType.MTN.key) {
+                        settings.copy(mtnMinimumBalance = value)
+                    } else {
+                        settings.copy(syriatelMinimumBalance = value)
+                    }
+                    if (storage.saveSettings(updated)) {
+                        settings = storage.loadSettings()
+                        toast(if (value == null) "تم إيقاف تنبيه الحد الأدنى لشريحة $title"
+                            else "تم حفظ حد التنبيه لشريحة $title")
+                        showPage("balances")
+                    } else toast("تعذر حفظ حد الرصيد الأدنى")
+                }
+            }, matchWrap())
+
             if (snapshot.responseText.isNotBlank()) {
                 card.addView(text("رد الشركة: ${snapshot.responseText}", 12f, C_MUTED, false))
-            }
-            if (snapshot.updatedAt > 0L) {
-                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(snapshot.updatedAt))
-                card.addView(text("آخر استعلام ناجح: $stamp", 11f, C_MUTED, false))
-            } else {
-                card.addView(text("لم يصل استعلام ناجح بعد", 11f, C_MUTED, false))
             }
             if (snapshot.error.isNotBlank()) {
                 card.addView(text("حالة الاستعلام: ${snapshot.error}", 12f, Color.rgb(235, 165, 90), false))
             }
             pageBody.addView(card)
         }
+
         addCarrierCard(OperatorType.MTN.key, "رصيد شريحة MTN")
         addCarrierCard(OperatorType.SYRIATEL.key, "رصيد شريحة سيريتل")
 
         pageBody.addView(separator())
-        pageBody.addView(text("تحديث الأرصدة تلقائياً", 16f, C_TEXT, true))
-        val intervalValues = listOf(15, 30, 60, 120, 360, 720, 1440)
-        val intervalLabels = listOf("كل 15 دقيقة (أدنى مدة للنظام)", "كل 30 دقيقة", "كل ساعة", "كل ساعتين", "كل 6 ساعات", "كل 12 ساعة", "كل 24 ساعة")
+        pageBody.addView(text("الفحص التلقائي", 18f, C_TEXT, true))
+        pageBody.addView(text(
+            "عند تفعيل الفحص الدوري، يستعلم شرف عن الشريحتين اللتين حددتهما لكل شركة ويحفظ كل قراءة رقمية مؤكدة.",
+            13f, C_MUTED, false
+        ))
+        val intervalValues = listOf(15, 30, 60, 120, 180, 360, 720, 1440)
+        val intervalLabels = listOf(
+            "كل 15 دقيقة (أدنى مدة للنظام)", "كل 30 دقيقة", "كل ساعة", "كل ساعتين",
+            "كل 3 ساعات", "كل 6 ساعات", "كل 12 ساعة", "كل 24 ساعة"
+        )
         val intervalSpinner = spinner(intervalLabels)
         val selected = intervalValues.indexOf(settings.balanceRefreshMinutes).let { if (it < 0) 2 else it }
         intervalSpinner.setSelection(selected)
-        pageBody.addView(label("الفترة بين الاستعلامات"))
+        pageBody.addView(label("الفترة بين الفحوصات التلقائية"))
         pageBody.addView(intervalSpinner, matchWrap())
-        pageBody.addView(button("حفظ فترة التحديث") {
-            val minutes = intervalValues.getOrElse(intervalSpinner.selectedItemPosition) { 60 }
+        pageBody.addView(button("حفظ فترة الفحص") {
+            val minutes = intervalValues.getOrElse(intervalSpinner.selectedItemPosition) { 180 }
             val updated = settings.copy(balanceRefreshMinutes = minutes)
             if (storage.saveSettings(updated)) {
                 settings = storage.loadSettings()
                 scheduleBalanceRefresh()
-                toast("تم حفظ فترة التحديث")
-            } else toast("تعذر حفظ فترة التحديث")
-        })
-        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف التحديث التلقائي" else "تفعيل التحديث التلقائي") {
-            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
+                toast("تم حفظ فترة الفحص")
+            } else toast("تعذر حفظ فترة الفحص")
+        }, matchWrap())
+
+        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
+            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT < 26) {
+                toast("الفحص التلقائي لرد USSD غير مدعوم على هذا الإصدار. استخدم الفحص اليدوي من بطاقة كل شريحة.")
+            } else if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
                 checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
                 pendingBalanceAutoEnable = true
                 requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
             } else {
                 updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
             }
-        })
-        pageBody.addView(button("استعلام عن الشريحتين الآن") {
-            if (Build.VERSION.SDK_INT >= 23 &&
-                checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+        }, matchWrap())
+
+        pageBody.addView(button("فحص الشريحتين الآن") {
+            if (Build.VERSION.SDK_INT < 26) {
+                toast("هذا الهاتف يتطلب الفحص اليدوي: افتح كود الاستعلام لكل شريحة، ثم أدخل الرصيد الظاهر واحفظه في السجل.")
+            } else if (checkSelfPermissionCompat(Manifest.permission.CALL_PHONE).not()) {
                 pendingBalanceRefresh = true
                 requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
-            } else {
-                enqueueBalanceRefresh()
-            }
-        })
+            } else enqueueBalanceRefresh()
+        }, matchWrap())
+
         pageBody.addView(text(
             if (Build.VERSION.SDK_INT >= 26)
-                "يتطلب الاستعلام التلقائي Android 8.0 أو أحدث، وإذن الاتصال، وكود استعلام معتمداً وشريحة محددة لكل شركة. قد يؤخر Android التنفيذ في وضع توفير الطاقة."
+                "يتطلب الفحص التلقائي Android 8.0 أو أحدث، وإذن الاتصال، وكود USSD معتمداً وشريحة محددة لكل شركة. يحدد Android وقت التنفيذ ضمن نافذة تقريبية، وقد يؤخره وضع توفير الطاقة."
             else
-                "هذا الهاتف لا يدعم قراءة رد USSD في الخلفية. يمكن استخدام كود الاستعلام يدوياً من تطبيق الهاتف.",
-            11f, C_MUTED, false
+                "على هذا الهاتف القديم يتوفر الفحص اليدوي: افتح كود الشركة من بطاقة الشريحة، واختر SIM المناسبة، ثم أدخل الرصيد الذي ظهر واحفظه. الفحص التلقائي لرد USSD غير مدعوم هنا.",
+            12f, C_MUTED, false
         ))
-        pageBody.addView(text("ملاحظة: إجمالي التحويلات يعتمد على العمليات التي أكدت نجاحها داخل سجل شرف فقط؛ التحويلات الخارجية لا تُضاف تلقائياً دون سجل من شركة الاتصالات.", 11f, C_MUTED, false))
+
+        if (Build.VERSION.SDK_INT >= 26) {
+            pageBody.addView(button("إعدادات إشعارات شرف") {
+                runCatching {
+                    val intent = Intent("android.settings.APP_NOTIFICATION_SETTINGS").apply {
+                        putExtra("android.provider.extra.APP_PACKAGE", packageName)
+                        putExtra("app_package", packageName)
+                        putExtra("app_uid", applicationInfo.uid)
+                    }
+                    startActivity(intent)
+                }.onFailure { toast("افتح إعدادات التطبيقات ثم إشعارات شرف لتفعيل التنبيهات") }
+            }, matchWrap())
+        }
+
+        pageBody.addView(separator())
+        pageBody.addView(text("سجل قراءات الرصيد", 18f, C_TEXT, true))
+        val checks = storage.loadBalanceChecks()
+        if (checks.isEmpty()) {
+            pageBody.addView(text("لا توجد قراءات محفوظة بعد.", 13f, C_MUTED, false))
+        } else {
+            checks.take(30).forEach { check ->
+                val carrier = if (check.operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(check.checkedAt))
+                val method = if (check.method == "automatic") "تلقائي" else "يدوي"
+                pageBody.addView(text(
+                    "$carrier • ${formatPlainNumber(check.amount)} • $stamp • $method",
+                    14f, C_TEXT, false
+                ), matchWrap())
+            }
+        }
+
+        pageBody.addView(separator())
+        pageBody.addView(text("سجل تنبيهات الحد الأدنى", 18f, C_TEXT, true))
+        val alerts = storage.loadBalanceAlerts()
+        if (alerts.isEmpty()) {
+            pageBody.addView(text("لم يصل أي تنبيه انخفاض رصيد بعد.", 13f, C_MUTED, false))
+        } else {
+            alerts.take(30).forEach { alert ->
+                val carrier = if (alert.operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(alert.timestamp))
+                pageBody.addView(text(
+                    "$carrier • الرصيد ${formatPlainNumber(alert.amount)} • الحد ${formatPlainNumber(alert.minimumBalance)} • $stamp",
+                    14f, Color.rgb(235, 165, 90), false
+                ), matchWrap())
+            }
+        }
+
+        pageBody.addView(text(
+            "سجل الأرباح مستقل في سجل التحويلات: لا يُحتسب الربح إلا من عملية أكد البائع نجاحها. الأرصدة الخارجية التي حوّلتها خارج شرف لا تدخل في الحساب تلقائياً.",
+            12f, C_MUTED, false
+        ))
     }
 
     private fun updateBalanceAutoRefresh(enabled: Boolean) {
@@ -1691,7 +1937,9 @@ class MainActivity : Activity() {
     }
 
     private fun enqueueBalanceRefresh() {
-        val request = OneTimeWorkRequestBuilder<UssdBalanceWorker>().build()
+        val request = OneTimeWorkRequestBuilder<UssdBalanceWorker>()
+            .setInputData(androidx.work.Data.Builder().putString("method", "manual").build())
+            .build()
         WorkManager.getInstance(this).enqueueUniqueWork(
             "$BALANCE_WORK_NAME-manual",
             ExistingWorkPolicy.REPLACE,
@@ -2066,18 +2314,18 @@ class MainActivity : Activity() {
         val serviceE: EditText?
 
         if (isMtn) {
-            // The two primary fields follow the reference screen: secret code and PIN.
-            pin = addField(pageBody, "الرمز السري للشريحة", currentCredentials.pin, true)
-            bin = addField(pageBody, "رمز PIN", currentCredentials.binCode, true)
-            distributor = addField(advanced, "رمز الموزع (اختياري)", currentCredentials.distributorCode, true)
-            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
+            // Show all everyday MTN credentials immediately; keep technical extras in Advanced.
+            pin = addField(pageBody, "الرقم السري للشريحة", currentCredentials.pin, true)
+            bin = addField(advanced, "رمز PIN / BIN الإضافي (اختياري)", currentCredentials.binCode, true)
+            distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
+            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
             serviceB = null; serviceC = null; serviceD = null; serviceE = null
         } else if (isSyriatel) {
-            // The two primary fields follow the Syriatel reference screen.
-            pin = addField(pageBody, "الرمز السري للشريحة", currentCredentials.pin, true)
+            // Show the SIM PIN, distributor code and distributor password without collapsing them.
+            pin = addField(pageBody, "الرقم السري للشريحة", currentCredentials.pin, true)
             distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
+            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
             bin = addField(advanced, "BIN إضافي (اختياري)", currentCredentials.binCode, true)
-            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             advanced.addView(text(
                 "أكواد خدمات سيريتل الإضافية. تبقى منفصلة عن حقلي الشريحة الأساسيين حتى لا تتغير الأكواد السابقة.",
                 11f, C_MUTED, false
@@ -2166,21 +2414,32 @@ class MainActivity : Activity() {
         if (isBuiltInCarrier) {
             pageBody.addView(label("مكان شريحة الاتصال"))
             val simGroup = RadioGroup(this).apply {
-                orientation = RadioGroup.HORIZONTAL
+                orientation = if (isCompactWidth()) RadioGroup.VERTICAL else RadioGroup.HORIZONTAL
                 setRtlCompat(this, true)
             }
             val sim1 = RadioButton(this).apply {
                 id = 0x534801
                 text = "الشريحة الأولى"
-                textSize = 19f
+                textSize = 20f
+                minHeight = dp(48)
             }
             val sim2 = RadioButton(this).apply {
                 id = 0x534802
                 text = "الشريحة الثانية"
-                textSize = 19f
+                textSize = 20f
+                minHeight = dp(48)
             }
-            simGroup.addView(sim1, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            simGroup.addView(sim2, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val compactSimChoices = isCompactWidth()
+            fun simChoiceLayoutParams() = if (compactSimChoices) {
+                RadioGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            } else {
+                RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            simGroup.addView(sim1, simChoiceLayoutParams())
+            simGroup.addView(sim2, simChoiceLayoutParams())
             val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
             val currentSlot = when {
                 currentId == "slot:1" -> 1
@@ -2222,6 +2481,57 @@ class MainActivity : Activity() {
         } else {
             pageBody.addView(button("حفظ إعدادات $displayName") {
                 saveCurrentSettings(settings.syriatelSimId, settings.mtnSimId)
+            }, matchWrap())
+        }
+
+        if (isBuiltInCarrier) {
+            pageBody.addView(separator())
+            pageBody.addView(text("إضافة فئة تحويل جديدة", 18f, C_TEXT, true))
+            pageBody.addView(text(
+                "أدخل الفئة الجديدة وسعرها كما وردا من الشركة. ستُضاف إلى قائمة البائع مباشرة وتبقى محفوظة على الجهاز حتى بعد تحديث الكتالوج.",
+                13f, C_MUTED, false
+            ))
+            val unitsField = settingField(
+                "قيمة الفئة / وحدات الرصيد",
+                "",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            )
+            val currencyLabel = if (operator.currency.equals("USD", ignoreCase = true)) {
+                "السعر بالدولار الأمريكي"
+            } else {
+                "السعر بالليرة السورية"
+            }
+            val priceField = settingField(
+                currencyLabel,
+                "",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            )
+            pageBody.addView(button("إضافة الفئة إلى قائمة $displayName") {
+                runCatching {
+                    val updatedCatalog = addDenominationToCatalog(
+                        catalogJson,
+                        operatorKey,
+                        unitsField.text.toString(),
+                        priceField.text.toString()
+                    )
+                    val verifiedOperators = validateCatalog(updatedCatalog)
+                    val addedUnits = normalizeDigits(unitsField.text.toString())
+                        .replace('٫', '.').replace(',', '.').toDoubleOrNull()
+                        ?: error("قيمة الفئة غير صالحة")
+                    check(verifiedOperators[operator.type]?.denominations?.any {
+                        kotlin.math.abs(it.units - addedUnits) <= 0.000001
+                    } == true) { "لم تظهر الفئة الجديدة في قائمة الشركة" }
+                    check(persistCatalog(updatedCatalog)) { "تعذر حفظ الفئة الجديدة على الجهاز" }
+                    catalogJson = updatedCatalog
+                    operators = verifiedOperators
+                }.onSuccess {
+                    toast("تمت إضافة الفئة وحفظها. ستظهر الآن في قائمة البائع.")
+                    showPage("settings", remember = false)
+                }.onFailure {
+                    toast(it.message ?: "تعذرت إضافة الفئة")
+                }
             }, matchWrap())
         }
 
@@ -2713,7 +3023,7 @@ class MainActivity : Activity() {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
-        textSize = 21f
+        textSize = 22f
         this.inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(C_PANEL, 10)
@@ -2728,7 +3038,7 @@ class MainActivity : Activity() {
         minimumHeight = dp(64)
     }
 
-    private fun label(value: String) = text(value, 14f, C_TEXT, true).apply {
+    private fun label(value: String) = text(value, 16f, C_TEXT, true).apply {
         setPadding(0, dp(12), 0, dp(5))
     }
 

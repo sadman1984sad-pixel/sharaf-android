@@ -77,6 +77,10 @@ class LocalStorage(context: Context) {
             mtnSimId = prefs.getString("mtn_sim_id", "") ?: "",
             balanceRefreshMinutes = prefs.getInt("balance_refresh_minutes", 60).coerceIn(15, 1440),
             balanceAutoRefreshEnabled = prefs.getBoolean("balance_auto_refresh_enabled", false),
+            mtnMinimumBalance = prefs.getString("mtn_minimum_balance", "")?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 },
+            syriatelMinimumBalance = prefs.getString("syriatel_minimum_balance", "")?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 },
             darkMode = prefs.getBoolean("dark_mode", true),
             silentMode = prefs.getBoolean("silent_mode", false),
             autoFillDenomination = prefs.getBoolean("auto_fill_denomination", true)
@@ -103,6 +107,8 @@ class LocalStorage(context: Context) {
             .putString("mtn_sim_id", s.mtnSimId)
             .putInt("balance_refresh_minutes", s.balanceRefreshMinutes.coerceIn(15, 1440))
             .putBoolean("balance_auto_refresh_enabled", s.balanceAutoRefreshEnabled)
+            .putString("mtn_minimum_balance", s.mtnMinimumBalance?.toString() ?: "")
+            .putString("syriatel_minimum_balance", s.syriatelMinimumBalance?.toString() ?: "")
             .putBoolean("dark_mode", s.darkMode)
             .putBoolean("silent_mode", s.silentMode)
             .putBoolean("auto_fill_denomination", s.autoFillDenomination)
@@ -168,6 +174,67 @@ class LocalStorage(context: Context) {
             .putLong("balance.${snapshot.operatorKey}.updated_at", snapshot.updatedAt)
             .putString("balance.${snapshot.operatorKey}.error", snapshot.error)
             .commit()
+    }
+
+    /** Returns true once when a balance enters the alert zone; suppresses repeated alerts until recovered. */
+    fun shouldNotifyBalanceThreshold(operatorKey: String, amount: Double, minimumBalance: Double?): Boolean {
+        require(operatorKey in setOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key))
+        val activeKey = "balance_alert_active.$operatorKey"
+        val thresholdKey = "balance_alert_threshold.$operatorKey"
+        if (minimumBalance == null) {
+            prefs.edit().putBoolean(activeKey, false).remove(thresholdKey).commit()
+            return false
+        }
+        if (!minimumBalance.isFinite() || minimumBalance < 0.0 ||
+            !amount.isFinite() || amount < 0.0) return false
+
+        val wasActive = prefs.getBoolean(activeKey, false)
+        val previousThreshold = prefs.getString(thresholdKey, "")?.toDoubleOrNull()
+
+        if (amount > minimumBalance) {
+            prefs.edit()
+                .putBoolean(activeKey, false)
+                .putString(thresholdKey, minimumBalance.toString())
+                .commit()
+            return false
+        }
+
+        val shouldNotify = shouldEmitBalanceThresholdAlert(
+            amount, minimumBalance, wasActive, previousThreshold
+        )
+        if (shouldNotify) {
+            prefs.edit()
+                .putBoolean(activeKey, true)
+                .putString(thresholdKey, minimumBalance.toString())
+                .commit()
+        }
+        return shouldNotify
+    }
+
+    fun loadBalanceAlerts(): List<BalanceAlert> =
+        deserializeBalanceAlerts(prefs.getString("balance_alerts_json", "[]") ?: "[]")
+
+    fun appendBalanceAlert(alert: BalanceAlert): Boolean {
+        val updated = (listOf(alert) + loadBalanceAlerts())
+            .distinctBy { it.id }
+            .sortedByDescending { it.timestamp }
+            .take(100)
+        val json = serializeBalanceAlerts(updated)
+        val saved = prefs.edit().putString("balance_alerts_json", json).commit()
+        return saved && loadBalanceAlerts() == updated
+    }
+
+    fun loadBalanceChecks(): List<BalanceCheckRecord> =
+        deserializeBalanceChecks(prefs.getString("balance_checks_json", "[]") ?: "[]")
+
+    fun appendBalanceCheck(record: BalanceCheckRecord): Boolean {
+        val updated = (listOf(record) + loadBalanceChecks())
+            .distinctBy { it.id }
+            .sortedByDescending { it.checkedAt }
+            .take(200)
+        val json = serializeBalanceChecks(updated)
+        val saved = prefs.edit().putString("balance_checks_json", json).commit()
+        return saved && loadBalanceChecks() == updated
     }
 }
 
