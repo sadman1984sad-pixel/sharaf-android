@@ -13,65 +13,92 @@ data class TransferBundlePlan(
 }
 
 /**
- * Finds the exact amount first, or the smallest amount above it, using no more
- * than three transfer operations. Fewer operations win when totals are equal.
+ * Returns the best exact-or-next-higher combination for every available transfer
+ * count from one through maxTransfers. Repeated denominations are allowed.
  */
-fun planTransferBundle(
+fun planTransferBundleOptions(
     denominations: List<Denomination>,
     requestedUnits: Double,
-    maxRequestedUnits: Double = 10000.0
-): TransferBundlePlan {
+    maxRequestedUnits: Double = 10000.0,
+    maxTransfers: Int = 6
+): List<TransferBundlePlan> {
     require(requestedUnits.isFinite() && requestedUnits > 0.0) { "أدخل كمية صحيحة أكبر من الصفر" }
     require(requestedUnits <= maxRequestedUnits) { "الكمية المطلوبة كبيرة جداً للتخطيط الآمن" }
+    require(maxTransfers in 1..6) { "عدد التحويلات يجب أن يكون بين 1 و6" }
 
-    val valid = denominations.filter { it.units.isFinite() && it.units > 0.0 }
-        .distinctBy {
-            BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP)
-                .movePointRight(2).intValueExact()
-        }
+    val valid = denominations.mapNotNull { denomination ->
+        if (!denomination.units.isFinite() || denomination.units <= 0.0) return@mapNotNull null
+        val cents = runCatching {
+            BigDecimal(denomination.units.toString()).setScale(2, RoundingMode.HALF_UP)
+                .movePointRight(2).longValueExact()
+        }.getOrNull() ?: return@mapNotNull null
+        cents to denomination
+    }.distinctBy { it.first }.sortedBy { it.first }
     require(valid.isNotEmpty()) { "لا توجد فئات صالحة لهذه الشركة" }
 
     val target = BigDecimal(requestedUnits.toString()).setScale(2, RoundingMode.HALF_UP)
-        .movePointRight(2).intValueExact()
-    val values = valid.map {
-        BigDecimal(it.units.toString()).setScale(2, RoundingMode.HALF_UP)
-            .movePointRight(2).intValueExact()
-    }
-    require(values.all { it > 0 }) { "توجد فئة رصيد غير صالحة" }
+        .movePointRight(2).longValueExact()
+    val values = valid.map { it.first }
+    val largest = values.last()
+    val roundedTarget = target / 100.0
+    val plans = mutableListOf<TransferBundlePlan>()
 
-    data class Candidate(val total: Int, val indexes: List<Int>)
-    var best: Candidate? = null
+    for (count in 1..maxTransfers) {
+        var bestTotal: Long? = null
+        var bestIndexes: List<Int>? = null
+        val selected = ArrayList<Int>(count)
 
-    fun consider(total: Int, indexes: List<Int>) {
-        if (total < target) return
-        val current = best
-        if (current == null || total < current.total ||
-            (total == current.total && indexes.size < current.indexes.size)) {
-            best = Candidate(total, indexes)
-        }
-    }
+        fun search(startIndex: Int, remaining: Int, total: Long) {
+            if (remaining == 0) {
+                if (total >= target && (bestTotal == null || total < bestTotal!!)) {
+                    bestTotal = total
+                    bestIndexes = selected.toList()
+                }
+                return
+            }
 
-    // Combinations use non-decreasing indexes, so repeated denominations are allowed.
-    for (i in values.indices) {
-        val first = values[i]
-        consider(first, listOf(i))
-        for (j in i until values.size) {
-            val secondTotal = first + values[j]
-            consider(secondTotal, listOf(i, j))
-            for (k in j until values.size) {
-                val total = secondTotal + values[k]
-                consider(total, listOf(i, j, k))
+            val maximumReach = total + largest * remaining
+            if (maximumReach < target) return
+
+            val currentBest = bestTotal
+            if (currentBest != null && total + values[startIndex] * remaining > currentBest) return
+
+            for (index in startIndex until values.size) {
+                val nextTotal = total + values[index]
+                val slotsAfter = remaining - 1
+                val best = bestTotal
+                if (best != null && nextTotal + values[index] * slotsAfter > best) break
+                selected.add(index)
+                search(index, slotsAfter, nextTotal)
+                selected.removeAt(selected.lastIndex)
             }
         }
-    }
 
-    val chosen = best ?: throw IllegalArgumentException(
-        "تعذر تكوين الكمية المطلوبة بثلاث فئات أو أقل من الفئات المتاحة"
-    )
-    return TransferBundlePlan(
-        denominations = chosen.indexes.map { valid[it] },
-        requestedUnits = target / 100.0,
-        plannedUnits = chosen.total / 100.0,
-        exactMatch = chosen.total == target
+        search(0, count, 0L)
+        val chosenTotal = bestTotal ?: continue
+        val chosenIndexes = bestIndexes ?: continue
+        plans += TransferBundlePlan(
+            denominations = chosenIndexes.map { valid[it].second },
+            requestedUnits = roundedTarget,
+            plannedUnits = chosenTotal / 100.0,
+            exactMatch = chosenTotal == target
+        )
+    }
+    return plans
+}
+
+/** Backwards-compatible convenience API: prefer the lowest total, then fewer steps. */
+fun planTransferBundle(
+    denominations: List<Denomination>,
+    requestedUnits: Double,
+    maxRequestedUnits: Double = 10000.0,
+    maxTransfers: Int = 6
+): TransferBundlePlan {
+    val options = planTransferBundleOptions(denominations, requestedUnits, maxRequestedUnits, maxTransfers)
+    return options.minWithOrNull(
+        compareBy<TransferBundlePlan> { it.plannedUnits }
+            .thenBy { it.denominations.size }
+    ) ?: throw IllegalArgumentException(
+        "تعذر تكوين الكمية المطلوبة بست فئات أو أقل من الفئات المتاحة"
     )
 }
