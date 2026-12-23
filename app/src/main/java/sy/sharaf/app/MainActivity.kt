@@ -1256,24 +1256,43 @@ class MainActivity : Activity() {
             )
         }
 
-        if (isBuiltInCarrier && Build.VERSION.SDK_INT >= 23) {
-            val simLabels = listOf("الشريحة الافتراضية") + availableSims.map { it.label }
+        if (isBuiltInCarrier) {
+            val simLabels = mutableListOf("اختيار تلقائي من الهاتف")
+            simLabels.add(if (availableSims.isNotEmpty()) "الشريحة الأولى — ${availableSims[0].label}" else "الشريحة الأولى")
+            simLabels.add(if (availableSims.size > 1) "الشريحة الثانية — ${availableSims[1].label}" else "الشريحة الثانية")
+            availableSims.drop(2).forEach { simLabels.add(it.label) }
             val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
-            val simSpinner = spinner(simLabels).apply {
-                val index = availableSims.indexOfFirst { it.id == currentId }
-                setSelection(if (index < 0) 0 else index + 1)
+            val selectedIndex = when {
+                currentId.isBlank() -> 0
+                currentId == "slot:0" -> 1
+                currentId == "slot:1" -> 2
+                else -> availableSims.indexOfFirst { it.id == currentId }.let { if (it >= 0) it + 1 else 0 }
             }
-            pageBody.addView(label("شريحة الاتصال لهذه الشركة (اختياري)"))
+            val simSpinner = spinner(simLabels).apply { setSelection(selectedIndex) }
+            pageBody.addView(label("تفعيل واختيار الشريحة المستخدمة لهذه الشركة"))
             pageBody.addView(simSpinner, matchWrap())
-            pageBody.addView(button("تحديث قائمة الشرائح") {
-                if (checkSelfPermissionCompat(Manifest.permission.READ_PHONE_STATE)) {
-                    availableSims = getAvailableSims(this)
-                    showPage("settings")
-                } else requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_READ_PHONE)
-            })
+            pageBody.addView(text(
+                if (Build.VERSION.SDK_INT >= 23)
+                    "يمكن تحديد الشريحة هنا. إذا لم تظهر أسماء الشرائح، حدّث القائمة واسمح بإذن الهاتف."
+                else
+                    "على إصدارات Android القديمة، يحفظ شرف اختيار الشريحة ويترك تأكيد SIM الفعلية لتطبيق الاتصال في الهاتف.",
+                11f, C_MUTED, false
+            ))
+            if (Build.VERSION.SDK_INT >= 23) {
+                pageBody.addView(button("تحديث قائمة الشرائح") {
+                    if (checkSelfPermissionCompat(Manifest.permission.READ_PHONE_STATE)) {
+                        availableSims = getAvailableSims(this)
+                        showPage("settings")
+                    } else requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_READ_PHONE)
+                })
+            }
             pageBody.addView(button("حفظ إعدادات $displayName") {
-                val selectedId = if (simSpinner.selectedItemPosition == 0) "" else
-                    availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()
+                val selectedId = when (simSpinner.selectedItemPosition) {
+                    0 -> ""
+                    1 -> availableSims.getOrNull(0)?.id ?: "slot:0"
+                    2 -> availableSims.getOrNull(1)?.id ?: "slot:1"
+                    else -> availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()
+                }
                 saveCurrentSettings(
                     if (isSyriatel) selectedId else settings.syriatelSimId,
                     if (isMtn) selectedId else settings.mtnSimId
