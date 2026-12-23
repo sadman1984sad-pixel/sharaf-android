@@ -90,12 +90,8 @@ internal object SafeTextInputCompatibility {
 
     private fun selectAll(view: TextView): Boolean {
         return try {
-            if (view is EditText) {
-                view.setSelection(0, view.text.length)
-            } else {
-                val spannable = view.text as? Spannable ?: return false
-                Selection.setSelection(spannable, 0, spannable.length)
-            }
+            val spannable = view.text as? Spannable ?: return false
+            Selection.setSelection(spannable, 0, spannable.length)
             true
         } catch (_: RuntimeException) {
             false
