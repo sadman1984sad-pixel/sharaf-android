@@ -1261,29 +1261,36 @@ class MainActivity : Activity() {
         }
 
         if (isBuiltInCarrier) {
-            val simLabels = mutableListOf("اختيار تلقائي من الهاتف")
-            simLabels.add(if (availableSims.isNotEmpty()) "الشريحة الأولى — ${availableSims[0].label}" else "الشريحة الأولى")
-            simLabels.add(if (availableSims.size > 1) "الشريحة الثانية — ${availableSims[1].label}" else "الشريحة الثانية")
-            availableSims.drop(2).forEach { simLabels.add(it.label) }
-            val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
-            val selectedIndex = when {
-                currentId.isBlank() -> 0
-                currentId == "slot:0" -> 1
-                currentId == "slot:1" -> 2
-                else -> availableSims.indexOfFirst { it.id == currentId }.let { if (it >= 0) it + 1 else 0 }
+            pageBody.addView(label("مكان شريحة الاتصال"))
+            val simGroup = RadioGroup(this).apply {
+                orientation = RadioGroup.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            val simSpinner = spinner(simLabels).apply { setSelection(selectedIndex) }
-            pageBody.addView(label("تفعيل واختيار الشريحة المستخدمة لهذه الشركة"))
-            pageBody.addView(simSpinner, matchWrap())
+            val sim1 = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "الشريحة الأولى"
+                textSize = 15f
+            }
+            val sim2 = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = "الشريحة الثانية"
+                textSize = 15f
+            }
+            simGroup.addView(sim1, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            simGroup.addView(sim2, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val currentId = if (isSyriatel) settings.syriatelSimId else settings.mtnSimId
+            if (currentId == "slot:1" || (currentId.isNotBlank() && availableSims.indexOfFirst { it.id == currentId } == 1)) {
+                sim2.isChecked = true
+            } else {
+                sim1.isChecked = true
+            }
+            pageBody.addView(simGroup, matchWrap())
             pageBody.addView(text(
-                if (Build.VERSION.SDK_INT >= 23)
-                    "يمكن تحديد الشريحة هنا. إذا لم تظهر أسماء الشرائح، حدّث القائمة واسمح بإذن الهاتف."
-                else
-                    "على إصدارات Android القديمة، يحفظ شرف اختيار الشريحة ويترك تأكيد SIM الفعلية لتطبيق الاتصال في الهاتف.",
+                "اختر الشريحة التي تحتوي على خط $displayName. يحفظ شرف اختياراً مستقلاً لكل شركة.",
                 11f, C_MUTED, false
             ))
             if (Build.VERSION.SDK_INT >= 23) {
-                pageBody.addView(button("تحديث قائمة الشرائح") {
+                pageBody.addView(button("تحديث أسماء الشرائح") {
                     if (checkSelfPermissionCompat(Manifest.permission.READ_PHONE_STATE)) {
                         availableSims = getAvailableSims(this)
                         showPage("settings")
@@ -1291,11 +1298,10 @@ class MainActivity : Activity() {
                 })
             }
             pageBody.addView(button("حفظ إعدادات $displayName") {
-                val selectedId = when (simSpinner.selectedItemPosition) {
-                    0 -> ""
-                    1 -> availableSims.getOrNull(0)?.id ?: "slot:0"
-                    2 -> availableSims.getOrNull(1)?.id ?: "slot:1"
-                    else -> availableSims.getOrNull(simSpinner.selectedItemPosition - 1)?.id.orEmpty()
+                val selectedId = if (sim2.isChecked) {
+                    availableSims.getOrNull(1)?.id ?: "slot:1"
+                } else {
+                    availableSims.getOrNull(0)?.id ?: "slot:0"
                 }
                 saveCurrentSettings(
                     if (isSyriatel) selectedId else settings.syriatelSimId,
