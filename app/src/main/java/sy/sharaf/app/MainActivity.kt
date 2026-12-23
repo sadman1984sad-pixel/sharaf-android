@@ -772,13 +772,13 @@ class MainActivity : Activity() {
     ) {
         val labels = plans.map { plan ->
             val count = plan.denominations.size
-            val match = if (plan.exactMatch) "مطابق" else "زيادة \${formatPlainNumber(plan.difference)}"
-            "$count تحويلات • \${formatPlainNumber(plan.plannedUnits)} وحدة • $match"
+            val match = if (plan.exactMatch) "مطابق" else "زيادة ${formatPlainNumber(plan.difference)}"
+            "$count تحويلات • ${formatPlainNumber(plan.plannedUnits)} وحدة • $match"
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("اختر طريقة تقسيم الرصيد")
             .setItems(labels) { _, which ->
-                val bundleTag = "SHARAF_BUNDLE_\${System.currentTimeMillis()}_\${(1000..9999).random()}"
+                val bundleTag = "SHARAF_BUNDLE_${System.currentTimeMillis()}_${(1000..9999).random()}"
                 showBundlePlanDialog(phone, op, plans[which], note, bundleTag)
             }
             .setNegativeButton("إلغاء", null)
@@ -786,12 +786,12 @@ class MainActivity : Activity() {
     }
 
     private fun bundleStepRecord(bundleTag: String, index: Int, total: Int): TransferRecord? {
-        val marker = "BUNDLE_STEP_\${index + 1}_OF_$total"
+        val marker = "BUNDLE_STEP_${index + 1}_OF_$total"
         return records.firstOrNull { it.note.contains(bundleTag) && it.note.contains(marker) }
     }
 
     private fun bundleStepNote(note: String, bundleTag: String, index: Int, total: Int): String =
-        listOf(note, bundleTag, "BUNDLE_STEP_\${index + 1}_OF_$total")
+        listOf(note, bundleTag, "BUNDLE_STEP_${index + 1}_OF_$total")
             .filter { it.isNotBlank() }.joinToString(" • ")
 
     private fun setBundleRecordStatus(recordId: Long, status: TransferStatus) {
@@ -815,16 +815,16 @@ class MainActivity : Activity() {
         val transferredPrice = succeeded.sumOf { it.finalPriceSyp }
         val report = buildString {
             append("تقرير التحويلات")
-            append("\nالشركة: \${op.name} • الزبون: $phone")
-            append("\nالمطلوب: \${formatPlainNumber(plan.requestedUnits)} وحدة")
-            append("\nالمخطط: \${formatPlainNumber(plan.plannedUnits)} وحدة من \${plan.denominations.size} عمليات")
-            append("\n\nناجحة: \${succeeded.size}")
-            append("\nفاشلة: \${failed.size}")
-            append("\nبانتظار التأكيد: \${pending.size}")
+            append("\nالشركة: ${op.name} • الزبون: $phone")
+            append("\nالمطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة")
+            append("\nالمخطط: ${formatPlainNumber(plan.plannedUnits)} وحدة من ${plan.denominations.size} عمليات")
+            append("\n\nناجحة: ${succeeded.size}")
+            append("\nفاشلة: ${failed.size}")
+            append("\nبانتظار التأكيد: ${pending.size}")
             append("\nلم تبدأ: $notStarted")
-            append("\n\nالرصيد المحوّل بنجاح: \${formatPlainNumber(transferredUnits)} وحدة")
-            append("\nقيمة التحويلات الناجحة: \${formatPlainNumber(transferredPrice)} ل.س")
-            append("\nالمتبقي من الخطة: \${plan.denominations.size - succeeded.size} عملية")
+            append("\n\nالرصيد المحوّل بنجاح: ${formatPlainNumber(transferredUnits)} وحدة")
+            append("\nقيمة التحويلات الناجحة: ${formatPlainNumber(transferredPrice)} ل.س")
+            append("\nالمتبقي من الخطة: ${plan.denominations.size - succeeded.size} عملية")
         }
         AlertDialog.Builder(this)
             .setTitle(if (succeeded.size == plan.denominations.size) "اكتملت جميع التحويلات" else "ملخص حالة التحويلات")
@@ -845,8 +845,8 @@ class MainActivity : Activity() {
         onStopped: () -> Unit
     ) {
         AlertDialog.Builder(this)
-            .setTitle("نتيجة التحويلة \${index + 1} من $total")
-            .setMessage("تم فتح كود USSD لفئة \${denomination.formatUnits()} وحدة. اقرأ رد الشبكة ثم اختر النتيجة. فتح الكود وحده لا يعني نجاح التحويل.")
+            .setTitle("نتيجة التحويلة ${index + 1} من $total")
+            .setMessage("تم فتح كود USSD لفئة ${denomination.formatUnits()} وحدة. اقرأ رد الشبكة ثم اختر النتيجة. فتح الكود وحده لا يعني نجاح التحويل.")
             .setPositiveButton("نجحت — تابع") { _, _ ->
                 setBundleRecordStatus(recordId, TransferStatus.SUCCEEDED)
                 onSucceeded()
@@ -897,11 +897,11 @@ class MainActivity : Activity() {
         val summary = text(
             buildString {
                 append(if (plan.exactMatch) "تطابق كامل مع المطلوب" else "أقرب مجموع أعلى من المطلوب")
-                append("\nالمطلوب: \${formatPlainNumber(plan.requestedUnits)} وحدة")
-                append("\nالمجموع المقترح: \${formatPlainNumber(plan.plannedUnits)} وحدة")
-                if (!plan.exactMatch) append("\nالفرق: +\${formatPlainNumber(plan.difference)} وحدة")
-                append("\nعدد التحويلات: \${plan.denominations.size}")
-                append("\nإجمالي السعر التقديري: \${totalPrice?.let { formatPlainNumber(it) + " ل.س" } ?: "غير محسوب"}")
+                append("\nالمطلوب: ${formatPlainNumber(plan.requestedUnits)} وحدة")
+                append("\nالمجموع المقترح: ${formatPlainNumber(plan.plannedUnits)} وحدة")
+                if (!plan.exactMatch) append("\nالفرق: +${formatPlainNumber(plan.difference)} وحدة")
+                append("\nعدد التحويلات: ${plan.denominations.size}")
+                append("\nإجمالي السعر التقديري: ${totalPrice?.let { formatPlainNumber(it) + " ل.س" } ?: "غير محسوب"}")
             }, 13f, C_TEXT, true
         )
         panel.addView(summary, matchWrap())
@@ -935,8 +935,8 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = rounded(C_PANEL, 10)
             }
-            row.addView(text("التحويلة \${index + 1}: \${denomination.formatUnits()} وحدة", 14f, C_TEXT, true), matchWrap())
-            row.addView(text("الحالة: \${existing?.status?.title ?: "لم تبدأ"}", 12f, C_MUTED, false), matchWrap())
+            row.addView(text("التحويلة ${index + 1}: ${denomination.formatUnits()} وحدة", 14f, C_TEXT, true), matchWrap())
+            row.addView(text("الحالة: ${existing?.status?.title ?: "لم تبدأ"}", 12f, C_MUTED, false), matchWrap())
             when (existing?.status) {
                 TransferStatus.SUCCEEDED -> Unit
                 TransferStatus.PENDING -> row.addView(button("تأكيد نتيجة هذه التحويلة") {
@@ -1028,7 +1028,7 @@ class MainActivity : Activity() {
         val denomination = plan.denominations[index]
         val code = buildCode(op, phone, denomination)
         if (!isValidBundleCode(code)) {
-            toast("تعذر إنشاء كود صالح للتحويلة \${index + 1}؛ أوقفت الخطة")
+            toast("تعذر إنشاء كود صالح للتحويلة ${index + 1}؛ أوقفت الخطة")
             showBundleReport(phone, op, plan, note, bundleTag)
             return
         }
