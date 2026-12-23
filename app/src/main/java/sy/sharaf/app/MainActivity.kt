@@ -634,6 +634,19 @@ class MainActivity : Activity() {
             bundlePlansPanel.visibility = View.VISIBLE
         }
 
+        val bundlePlanHandler = Handler(Looper.getMainLooper())
+        var pendingBundlePlanRefresh: Runnable? = null
+        fun scheduleBundlePlansRefresh() {
+            pendingBundlePlanRefresh?.let { bundlePlanHandler.removeCallbacks(it) }
+            val task = Runnable {
+                if (!isFinishing) refreshBundlePlans()
+            }
+            pendingBundlePlanRefresh = task
+            // Avoid running the combinatorial planner on every digit. Older
+            // Android devices need a short idle window after typing.
+            bundlePlanHandler.postDelayed(task, 450L)
+        }
+
         val autoFillSwitch = CheckBox(this).apply {
             text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
             textSize = 19f
@@ -818,13 +831,13 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 updateDenominations(position)
-                refreshBundlePlans()
+                scheduleBundlePlansRefresh()
             }
         }
         bundleTargetInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshBundlePlans()
+                scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
