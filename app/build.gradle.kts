@@ -11,9 +11,9 @@ android {
         applicationId = "sy.sharaf.app"
         minSdk = 16
         targetSdk = 28
-        versionCode = 9
-        versionName = "1.8"
-        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+        versionCode = 10
+        versionName = "1.9"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -27,5 +27,9 @@ android {
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.json:json:20240303")
 }

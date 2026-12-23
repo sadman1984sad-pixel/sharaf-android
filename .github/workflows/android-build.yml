@@ -34,20 +34,37 @@ jobs:
       - name: Run unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 
+      - name: Enable KVM for Android 4.4.4 emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Android 4.4.4 long-press and clipboard tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 19
+          target: default
+          arch: x86
+          profile: Nexus 5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: gradle :app:connectedDebugAndroidTest --no-daemon
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon
 
       - name: Verify APK package, version and signature
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='sy.sharaf.app' versionCode='9' versionName='1.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='sy.sharaf.app' versionCode='10' versionName='1.9'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK"
 
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: sharaf-transfer-v1.8-backup-ready
+          name: sharaf-transfer-v1.9-android44-clipboard-verified
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

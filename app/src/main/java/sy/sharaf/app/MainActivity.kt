@@ -651,7 +651,7 @@ class MainActivity : Activity() {
         val phoneSuggestionAdapter = ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
         )
-        val phoneInput = AutoCompleteTextView(this).apply {
+        val phoneInput = SafeAutoCompleteTextView(this).apply {
             hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
             setTextColor(C_TEXT)
             setHintTextColor(C_MUTED)
@@ -733,7 +733,7 @@ class MainActivity : Activity() {
         // Track which carrier owns the visible category list. Phone-prefix detection
         // must switch both the selected carrier and its denominations, not only its badge.
         var categoryOperatorKey = ""
-        val bundleTargetInput = AutoCompleteTextView(this).apply {
+        val bundleTargetInput = SafeAutoCompleteTextView(this).apply {
             hint = "اختر فئة أو اكتب المبلغ"
             setTextColor(C_TEXT)
             setHintTextColor(C_MUTED)
@@ -946,7 +946,7 @@ class MainActivity : Activity() {
         pageBody.addView(balancePriceRow, matchWrap())
 
         pageBody.addView(label("كود التحويل الكامل — للعرض أمام البائع"))
-        val codePreview = TextView(this).apply {
+        val codePreview = SafeSelectableTextView(this).apply {
             text = "أدخل رقم الهاتف واختر الشركة وفئة الرصيد لعرض الكود كاملاً"
             textSize = 21f
             setTextColor(C_TEXT)
@@ -1871,13 +1871,13 @@ class MainActivity : Activity() {
     }
 
     private fun promptBackupPassword() {
-        val password = EditText(this).apply {
+        val password = SafeEditText(this).apply {
             hint = "كلمة مرور النسخة (8 أحرف على الأقل)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(C_TEXT)
             setHintTextColor(C_MUTED)
         }
-        val confirm = EditText(this).apply {
+        val confirm = SafeEditText(this).apply {
             hint = "أعد كتابة كلمة المرور"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(C_TEXT)
@@ -1963,7 +1963,7 @@ class MainActivity : Activity() {
     }
 
     private fun promptRestorePassword(uri: Uri) {
-        val password = EditText(this).apply {
+        val password = SafeEditText(this).apply {
             hint = "كلمة مرور النسخة الاحتياطية"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(C_TEXT)
@@ -3231,13 +3231,13 @@ class MainActivity : Activity() {
 
     private fun promptSyriatelPinChange() {
         val credentials = settings.credentialsFor(OperatorType.SYRIATEL.key)
-        val pinOne = EditText(this).apply {
+        val pinOne = SafeEditText(this).apply {
             hint = "الرمز السري الجديد"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(C_PANEL, 10)
         }
-        val pinTwo = EditText(this).apply {
+        val pinTwo = SafeEditText(this).apply {
             hint = "أعد كتابة الرمز السري الجديد"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setTextColor(C_TEXT); setHintTextColor(C_MUTED); setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -3456,7 +3456,7 @@ class MainActivity : Activity() {
         return field
     }
 
-    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = EditText(this).apply {
+    private fun edit(hint: String, secret: Boolean, inputType: Int): EditText = SafeEditText(this).apply {
         this.hint = hint
         setTextColor(C_TEXT)
         setHintTextColor(C_MUTED)
