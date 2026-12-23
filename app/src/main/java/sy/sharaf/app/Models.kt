@@ -396,31 +396,41 @@ fun validateCatalog(jsonText: String): Map<OperatorType, OperatorData> {
     return result
 }
 
-/** Finds up to three denomination transfers whose combined credited units most closely match a requested amount. */
-data class BundleSuggestion(val denominations: List<Denomination>, val totalUnits: Double, val difference: Double)
+/** Suggestions are exact matches first, followed only by combinations above the requested amount. */
+data class BundleSuggestion(val denominations: List<Denomination>, val totalUnits: Double, val difference: Double) {
+    val isExact: Boolean get() = difference <= 0.000001
+}
 
-fun suggestDenominationBundles(denominations: List<Denomination>, targetUnits: Double, limit: Int = 3): List<BundleSuggestion> {
+fun suggestDenominationBundles(denominations: List<Denomination>, targetUnits: Double, limit: Int = 8): List<BundleSuggestion> {
     require(targetUnits.isFinite() && targetUnits > 0.0) { "أدخل كمية صحيحة أكبر من الصفر" }
+    require(limit > 0) { "عدد الاقتراحات يجب أن يكون أكبر من الصفر" }
     require(denominations.isNotEmpty()) { "لا توجد فئات متاحة" }
     val sorted = denominations.filter { it.units.isFinite() && it.units > 0.0 }.sortedBy { it.units }
+    require(sorted.isNotEmpty()) { "لا توجد فئات صالحة للاقتراح" }
     val candidates = mutableListOf<BundleSuggestion>()
     for (i in sorted.indices) {
         val a = sorted[i]
-        candidates.add(BundleSuggestion(listOf(a), a.units, kotlin.math.abs(a.units - targetUnits)))
+        val one = a.units
+        if (one + 0.000001 >= targetUnits) candidates.add(BundleSuggestion(listOf(a), one, kotlin.math.max(0.0, one - targetUnits)))
         for (j in i until sorted.size) {
             val b = sorted[j]
             val two = a.units + b.units
-            candidates.add(BundleSuggestion(listOf(a, b), two, kotlin.math.abs(two - targetUnits)))
+            if (two + 0.000001 >= targetUnits) candidates.add(BundleSuggestion(listOf(a, b), two, kotlin.math.max(0.0, two - targetUnits)))
             for (k in j until sorted.size) {
                 val c = sorted[k]
                 val total = two + c.units
-                candidates.add(BundleSuggestion(listOf(a, b, c), total, kotlin.math.abs(total - targetUnits)))
+                if (total + 0.000001 >= targetUnits) {
+                    candidates.add(BundleSuggestion(listOf(a, b, c), total, kotlin.math.max(0.0, total - targetUnits)))
+                }
             }
         }
     }
-    return candidates.distinctBy { it.denominations.map(Denomination::units).sorted() }
-        .sortedWith(compareBy<BundleSuggestion>({ it.difference }, { if (it.totalUnits < targetUnits) 1 else 0 }, { it.denominations.size }))
-        .take(limit)
+    val unique = candidates.distinctBy { it.denominations.map(Denomination::units).sorted() }
+    val exact = unique.filter { it.isExact }
+        .sortedWith(compareBy<BundleSuggestion>({ it.denominations.size }, { it.totalUnits }))
+    val higher = unique.filterNot { it.isExact }
+        .sortedWith(compareBy<BundleSuggestion>({ it.difference }, { it.denominations.size }, { it.totalUnits }))
+    return (exact + higher).take(limit)
 }
 
 
