@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.text.Editable
 import android.text.InputType
+import android.text.Selection
+import android.text.Spannable
 import android.view.ActionMode
 import android.view.Menu
 import android.view.View
@@ -87,7 +89,12 @@ internal object SafeTextInputCompatibility {
     }
 
     private fun selectAll(view: TextView): Boolean = try {
-        view.setSelection(0, view.text.length)
+        if (view is EditText) {
+            view.setSelection(0, view.text.length)
+        } else {
+            val spannable = view.text as? Spannable ?: return false
+            Selection.setSelection(spannable, 0, spannable.length)
+        }
         true
     } catch (_: RuntimeException) {
         false

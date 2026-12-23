@@ -14,6 +14,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.text.InputType
+import android.text.Selection
+import android.text.Spannable
 
 @Suppress("DEPRECATION")
 class LegacyTextInputCompatibilityTest :
@@ -97,7 +99,7 @@ class LegacyTextInputCompatibilityTest :
             assertFalse("Password text must never be copied to the clipboard.",
                 passwordField.onTextContextMenuItem(android.R.id.copy))
 
-            preview.setSelection(0, preview.text.length)
+            Selection.setSelection(preview.text as Spannable, 0, preview.text.length)
             assertTrue(preview.onTextContextMenuItem(android.R.id.copy))
             assertEquals("*150*2#", manager.primaryClip!!.getItemAt(0).text.toString())
             clipboardChecksPassed = true
