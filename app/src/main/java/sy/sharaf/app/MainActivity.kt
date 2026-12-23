@@ -268,7 +268,16 @@ class MainActivity : Activity() {
         }, matchWrap())
         panel.addView(separator())
         panel.addView(text("هذه هي أقسام التطبيق المتاحة حالياً.", 11f, C_MUTED, false))
-        drawer = PopupWindow(panel, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
+        // Keep every drawer destination reachable on small/legacy phone screens.
+        val menuScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(panel, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        drawer = PopupWindow(menuScroll, dp(286), root.height.coerceAtLeast(dp(480)), true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(GradientDrawable().apply {
                 setColor(C_PANEL)
