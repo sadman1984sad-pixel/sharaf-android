@@ -16,6 +16,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -62,7 +64,8 @@ private val C_PANEL = Color.rgb(20, 28, 43)
 private val C_RAISED = Color.rgb(27, 39, 58)
 private val C_TEXT = Color.rgb(220, 228, 242)
 private val C_MUTED = Color.rgb(154, 169, 192)
-private val C_BLUE = Color.rgb(120, 168, 255)
+private val C_BLUE = Color.rgb(190, 105, 255)
+private val C_PURPLE = Color.rgb(151, 55, 245)
 private const val CATALOG_URL = "https://raw.githubusercontent.com/sadman1984sad-pixel/sharaf-android/main/data/operator-catalog.json"
 private const val CATALOG_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -109,11 +112,15 @@ class MainActivity : Activity() {
             .getOrElse { validateCatalog(DEFAULT_CATALOG_JSON) }
         records = storage.loadRecords()
         customers = storage.loadCustomers()
-        buildShell()
-        showPage("transfer", remember = false)
-        scheduleCatalogRefresh()
-        scheduleBalanceRefresh()
-        syncCatalogFromInternet(force = false, notifyUser = false)
+        showSplashScreen()
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            buildShell()
+            showPage("transfer", remember = false)
+            scheduleCatalogRefresh()
+            scheduleBalanceRefresh()
+            syncCatalogFromInternet(force = false, notifyUser = false)
+        }, 3000L)
     }
 
     override fun onResume() {
@@ -124,6 +131,95 @@ class MainActivity : Activity() {
             customers = storage.loadCustomers()
             if (currentPage == "balances") showPage("balances", remember = false)
         }
+    }
+
+    private fun showSplashScreen() {
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(28), dp(24), dp(28))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(8, 7, 20), Color.rgb(28, 9, 52), Color.rgb(8, 7, 20))
+            )
+        }
+        val mark = TextView(this).apply {
+            text = "شرف"
+            gravity = Gravity.CENTER
+            textSize = 52f
+            setTextColor(Color.rgb(238, 235, 248))
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = 0.04f
+            setShadowLayer(dp(18).toFloat(), 0f, 0f, C_PURPLE)
+        }
+        splash.addView(mark, LinearLayout.LayoutParams(-1, dp(92)))
+        val underline = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.TRANSPARENT, C_PURPLE, Color.rgb(226, 210, 255), C_PURPLE, Color.TRANSPARENT)
+            )
+        }
+        splash.addView(underline, LinearLayout.LayoutParams(dp(210), dp(3)).apply {
+            gravity = Gravity.CENTER
+            topMargin = dp(4)
+            bottomMargin = dp(18)
+        })
+        val subtitle = TextView(this).apply {
+            text = "لتحويل الاتصالات والبرمجيات"
+            gravity = Gravity.CENTER
+            textSize = 18f
+            setTextColor(Color.rgb(224, 215, 242))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        splash.addView(subtitle, LinearLayout.LayoutParams(-1, -2))
+        val transferMark = TextView(this).apply {
+            text = "↗     ▣     ↙"
+            gravity = Gravity.CENTER
+            textSize = 30f
+            setTextColor(C_BLUE)
+            setPadding(0, dp(20), 0, dp(18))
+        }
+        splash.addView(transferMark, LinearLayout.LayoutParams(-1, -2))
+        val providers = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf("MTN", "سيريتل").forEachIndexed { index, label ->
+            val pill = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(if (index == 0) Color.rgb(205, 153, 20) else Color.rgb(190, 35, 48))
+                    setStroke(dp(1), Color.rgb(229, 211, 255))
+                }
+                setPadding(dp(22), dp(9), dp(22), dp(9))
+            }
+            providers.addView(pill, LinearLayout.LayoutParams(-2, -2).apply {
+                leftMargin = dp(7)
+                rightMargin = dp(7)
+            })
+        }
+        splash.addView(providers)
+        val slogan = TextView(this).apply {
+            text = "#خلي_التحويل_أسهل"
+            gravity = Gravity.CENTER
+            textSize = 17f
+            setTextColor(Color.rgb(218, 183, 255))
+            setPadding(0, dp(26), 0, dp(30))
+        }
+        splash.addView(slogan, LinearLayout.LayoutParams(-1, -2))
+        val version = TextView(this).apply {
+            text = "الإصدار 1.5"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(C_MUTED)
+        }
+        splash.addView(version, LinearLayout.LayoutParams(-1, -2))
+        setContentView(splash)
     }
 
     private fun buildShell() {
