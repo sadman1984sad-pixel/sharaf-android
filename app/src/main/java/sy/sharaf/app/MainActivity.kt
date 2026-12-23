@@ -517,7 +517,7 @@ class MainActivity : Activity() {
         fun showGroups(network: String) {
             content.removeAllViews()
             data.filter { it[0] == network }.forEach { group ->
-                content.addView(text(group[1], 20f, C_BLUE, true), matchWrap())
+                content.addView(text(group[1] as String, 20f, C_BLUE, true), matchWrap())
                 @Suppress("UNCHECKED_CAST")
                 (group[2] as List<List<String>>).forEach { item ->
                     val code = item[0]
