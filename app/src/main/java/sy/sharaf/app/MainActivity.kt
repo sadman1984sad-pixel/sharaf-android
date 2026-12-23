@@ -367,7 +367,7 @@ class MainActivity : Activity() {
             setBackground(rounded(C_PANEL, 12))
             setPadding(dp(14), dp(16), dp(14), dp(16))
             gravity = Gravity.CENTER
-            textDirection = View.TEXT_DIRECTION_LTR
+            setTextDirectionCompat(this, false)
             setTextIsSelectable(true)
         }
         pageBody.addView(codePreview, matchWrap())
@@ -1365,12 +1365,12 @@ class MainActivity : Activity() {
                 setRtlCompat(this, true)
             }
             val sim1 = RadioButton(this).apply {
-                id = View.generateViewId()
+                id = 0x534801
                 text = "الشريحة الأولى"
                 textSize = 15f
             }
             val sim2 = RadioButton(this).apply {
-                id = View.generateViewId()
+                id = 0x534802
                 text = "الشريحة الثانية"
                 textSize = 15f
             }
