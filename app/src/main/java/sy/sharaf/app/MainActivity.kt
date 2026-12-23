@@ -69,6 +69,7 @@ private const val REQ_READ_CONTACTS = 4106
 private const val REQ_CREATE_BACKUP = 4108
 private const val REQ_RESTORE_BACKUP = 4109
 private const val REQ_BALANCE_PERMISSION = 4105
+private const val REQ_BALANCE_QUERY_CALL = 4110
 private const val BALANCE_WORK_NAME = "sharaf-automatic-balance-refresh"
 
 private var C_BG = Color.rgb(9, 13, 22)
@@ -1786,15 +1787,24 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Runs a saved carrier balance USSD query and shows the network response in-app.
-     * Android 8+ exposes the USSD callback API; older Android versions fall back to
-     * the dialer because they cannot return the carrier response to third-party apps.
+     * Runs a read-only carrier balance USSD query.
+     * Android 8+ returns the network response through TelephonyManager.
+     * Android 4.x cannot expose that response to third-party apps, but ACTION_CALL
+     * executes the USSD request and lets Android/Samsung show the native USSD dialog.
+     * Do not use ACTION_DIAL here: it only pre-fills the dialer and never sends the query.
      */
     private fun startBalanceQuery(operatorKey: String, title: String, code: String, simId: String) {
         if (Build.VERSION.SDK_INT < 26) {
-            runCatching { executeUssdCall(this, code, simId, directCallAllowed = false) }
-                .onSuccess { toast("هذا الإصدار لا يعيد رد USSD إلى التطبيقات؛ أكمل الاستعلام من شاشة الاتصال") }
-                .onFailure { toast(it.message ?: "تعذر فتح كود الاستعلام") }
+            if (!checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)) {
+                pendingCall = { startBalanceQuery(operatorKey, title, code, simId) }
+                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_QUERY_CALL)
+                return
+            }
+            runCatching { executeUssdCall(this, code, simId, directCallAllowed = true) }
+                .onSuccess {
+                    toast("تم إرسال طلب الاستعلام. ستظهر نتيجة الشركة في نافذة USSD الخاصة بالهاتف؛ Android 4.4 لا يتيح إرجاع الرد تلقائياً إلى شرف.")
+                }
+                .onFailure { toast(it.message ?: "تعذر تنفيذ كود الاستعلام") }
             return
         }
         val subscriptionId = subscriptionIdFromSimId(simId)
@@ -3221,12 +3231,19 @@ class MainActivity : Activity() {
                 navigateToSettingsSection("syriatel")
                 return
             }
-        confirmAndOpenDialer(
-            when (action) {
-                "credit" -> "تحويل رصيد لزبون"
-                else -> "معرفة رصيد الوحدات"
-            }, code
-        )
+        if (action == "balance") {
+            // Balance checks are read-only: execute the USSD request instead of
+            // merely placing its text in the dialer. API 26+ can return the response
+            // to Sharaf; Android 4.x displays the carrier's native USSD response UI.
+            startBalanceQuery(
+                OperatorType.SYRIATEL.key,
+                "سيريتل",
+                code,
+                settings.syriatelSimId
+            )
+        } else {
+            confirmAndOpenDialer("تحويل رصيد لزبون", code)
+        }
     }
 
     private fun promptSyriatelPinChange() {
@@ -3404,6 +3421,14 @@ class MainActivity : Activity() {
             else {
                 toast("لم تمنح إذن الاتصال المباشر؛ سيتم فتح شاشة الاتصال كبديل")
                 action?.invoke()
+            }
+        } else if (requestCode == REQ_BALANCE_QUERY_CALL) {
+            val action = pendingCall
+            pendingCall = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                action?.invoke()
+            } else {
+                toast("يلزم منح إذن الاتصال لإرسال كود USSD. لم يتم تنفيذ الاستعلام.")
             }
         } else if (requestCode == REQ_READ_CONTACTS) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
