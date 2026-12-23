@@ -219,6 +219,19 @@ class LocalStorage(context: Context) {
         val saved = prefs.edit().putString("balance_alerts_json", json).commit()
         return saved && loadBalanceAlerts() == updated
     }
+
+    fun loadBalanceChecks(): List<BalanceCheckRecord> =
+        deserializeBalanceChecks(prefs.getString("balance_checks_json", "[]") ?: "[]")
+
+    fun appendBalanceCheck(record: BalanceCheckRecord): Boolean {
+        val updated = (listOf(record) + loadBalanceChecks())
+            .distinctBy { it.id }
+            .sortedByDescending { it.checkedAt }
+            .take(200)
+        val json = serializeBalanceChecks(updated)
+        val saved = prefs.edit().putString("balance_checks_json", json).commit()
+        return saved && loadBalanceChecks() == updated
+    }
 }
 
 /**
