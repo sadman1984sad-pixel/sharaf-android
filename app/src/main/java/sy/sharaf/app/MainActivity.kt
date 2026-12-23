@@ -29,6 +29,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
+import android.widget.AutoCompleteTextView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -625,13 +626,30 @@ class MainActivity : Activity() {
         val opSpinner = spinner(opEntries.map { it.name })
         pageBody.addView(opSpinner, matchWrap())
 
-        val bundleTargetInput = edit("مثال: 2000", false,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
+        val categoryAdapter = ArrayAdapter<String>(
+            this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
+        )
+        val bundleTargetInput = AutoCompleteTextView(this).apply {
+            hint = "اختر فئة أو اكتب المبلغ"
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
             textSize = 23f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹.,٫")
             minHeight = dp(64)
             gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = rounded(C_PANEL, 10)
+            setTextDirectionCompat(this, false)
+            threshold = 0
+            completionHint = "الفئات المتاحة"
+            setAdapter(categoryAdapter)
+            setDropDownBackgroundDrawable(rounded(C_PANEL, 8))
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && categoryAdapter.count > 0) post { showDropDown() }
+            }
         }
-        pageBody.addView(label("الكمية التي يريدها الزبون (وحدات الرصيد)"))
+        pageBody.addView(label("الفئات — اختر من القائمة أو اكتب المبلغ"))
         pageBody.addView(bundleTargetInput, matchWrap())
         val notesInput = edit("ملاحظة اختيارية للتحويل", false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
@@ -663,6 +681,10 @@ class MainActivity : Activity() {
                 return
             }
             bundlePlansPanel.addView(text("خطة التحويل", 20f, C_BLUE, true), matchWrap())
+            bundlePlansPanel.addView(text(
+                "يمكن تنفيذ الخطة كاملة بالتتابع. سيطلب شرف تأكيد نتيجة كل تحويل قبل الانتقال إلى التالي.",
+                13f, C_MUTED, false
+            ), matchWrap())
             plans.forEachIndexed { planIndex, plan ->
                 val tagKey = "${phone}|${op.type.key}|${formatPlainNumber(target)}|${planIndex}"
                 if (bundleTags.size > 80) bundleTags.clear()
@@ -713,7 +735,7 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
                 }
-                actions.addView(button("بدء الخطة") {
+                actions.addView(button("تحويل الخطة كاملة") {
                     if (!isValidSyrianMobile(phone)) toast("أدخل رقم هاتف سوري صحيحاً أولاً")
                     else launchBundleStep(phone, op, plan, notesInput.text.toString().trim(), bundleTag, 0)
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
@@ -734,8 +756,10 @@ class MainActivity : Activity() {
 
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val target = normalizeDigits(bundleTargetInput.text.toString()).toDoubleOrNull()
-            if (op == null || target == null || !target.isFinite() || target <= 0.0) {
+            val target = normalizeDigits(bundleTargetInput.text.toString())
+                .replace('٫', '.').replace(',', '.').toDoubleOrNull()
+            val isDirectCategory = matchingDenomination(op, bundleTargetInput.text.toString()) != null
+            if (op == null || target == null || !target.isFinite() || target <= 0.0 || isDirectCategory) {
                 bundlePlansPanel.removeAllViews()
                 bundlePlansPanel.visibility = View.GONE
             } else {
@@ -782,17 +806,8 @@ class MainActivity : Activity() {
             }
         }
 
-        val autoFillSwitch = CheckBox(this).apply {
-            text = "تعبئة الرصيد والسعر تلقائياً من الفئات"
-            textSize = 17f
-            minHeight = dp(48)
-            setTextColor(C_TEXT)
-            isChecked = settings.autoFillDenomination
-            setPadding(0, dp(8), 0, dp(8))
-            setSoundEffectsEnabled(!settings.silentMode)
-        }
-        pageBody.addView(autoFillSwitch, matchWrap())
-        val compactWidth = false // Keep balance and price side by side, as in the supplied sketch.
+        // Keep the side-by-side layout on wide screens and stack it on compact Duos displays.
+        val compactWidth = isCompactWidth()
         val balancePriceRow = LinearLayout(this).apply {
             orientation = if (compactWidth) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
@@ -804,8 +819,6 @@ class MainActivity : Activity() {
             background = rounded(C_PANEL, 12)
         }
         balanceColumn.addView(label("الرصيد"))
-        val denomSpinner = spinner(emptyList())
-        balanceColumn.addView(denomSpinner, matchWrap())
         val priceColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -856,11 +869,13 @@ class MainActivity : Activity() {
         val transferButton = button("تحويل") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
             val op = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            val denom = op?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
+            val denom = matchingDenomination(op, bundleTargetInput.text.toString())
             val code = buildCode(op, phone, denom)
             val note = notesInput.text.toString().trim()
-            if (!isValidSyrianMobile(phone) || op == null || denom == null) {
-                toast("تحقق من رقم الهاتف والشركة وفئة الرصيد")
+            if (!isValidSyrianMobile(phone) || op == null) {
+                toast("تحقق من رقم الهاتف والشركة")
+            } else if (denom == null) {
+                toast("هذه ليست فئة مباشرة؛ اختر فئة من القائمة أو استخدم إحدى خطط التحويل")
             } else if (op.type.key == OperatorType.MTN.key && settings.credentialsFor(OperatorType.MTN.key).pin.isBlank()) {
                 toast("أدخل الرقم السري في إعدادات MTN أولاً")
                 navigateToSettingsSection("mtn")
@@ -912,7 +927,8 @@ class MainActivity : Activity() {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
             }
-            val denom = selected?.denominations?.getOrNull(denomSpinner.selectedItemPosition - 1)
+            val typedCategory = bundleTargetInput.text.toString()
+            val denom = matchingDenomination(selected, typedCategory)
             val generatedCode = if (phone.isNotBlank() && selected != null && denom != null)
                 buildCode(selected, phone, denom) else ""
             codePreview.tag = generatedCode.takeIf {
@@ -923,7 +939,8 @@ class MainActivity : Activity() {
             codePreview.text = when {
                 phone.isBlank() -> "أدخل رقم الهاتف لعرض كود التحويل"
                 selected == null -> "اختر شركة الاتصالات"
-                denom == null -> "اختر فئة الرصيد"
+                typedCategory.isBlank() -> "اختر فئة من القائمة أو اكتب المبلغ"
+                denom == null -> "هذه الكمية ليست فئة مباشرة؛ اختر خطة التحويل أدناه"
                 generatedCode.isBlank() -> "أكمل بيانات الشركة السرية في الإعدادات لعرض الكود"
                 else -> generatedCode
             }
@@ -931,14 +948,10 @@ class MainActivity : Activity() {
                 balanceText.text = "—"
                 priceText.text = "—"
                 breakdown.text = "اختر الشركة أولاً"
-            } else if (denomSpinner.selectedItemPosition <= 0 || denom == null) {
-                balanceText.text = "—"
+            } else if (denom == null) {
+                balanceText.text = if (typedCategory.isBlank()) "—" else typedCategory
                 priceText.text = "—"
-                breakdown.text = selected.name + " • اختر فئة الرصيد"
-            } else if (!autoFillSwitch.isChecked) {
-                balanceText.text = "—"
-                priceText.text = "—"
-                breakdown.text = "التعبئة التلقائية متوقفة"
+                breakdown.text = "لا توجد فئة مطابقة؛ استخدم خطط التحويل"
             } else {
                 val price = calculatePrice(selected, denom)
                 balanceText.text = denom.formatUnits()
@@ -951,14 +964,13 @@ class MainActivity : Activity() {
 
         fun updateDenominations(operatorIndex: Int) {
             val op = opEntries.getOrNull(operatorIndex)
-            val categoryLabels = op?.denominations?.map { d ->
-                val price = calculatePrice(op, d)?.third
-                if (price == null) d.formatUnits() + " وحدة"
-                else d.formatUnits() + " وحدة • " + formatPlainNumber(price) + " ل.س"
-            } ?: emptyList()
-            val labels = listOf("اختر فئة الرصيد") + categoryLabels
-            denomSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-            denomSpinner.setSelection(0)
+            val categoryLabels = op?.denominations?.map { it.formatUnits() }.orEmpty()
+            categoryAdapter.clear()
+            categoryAdapter.addAll(categoryLabels)
+            categoryAdapter.notifyDataSetChanged()
+            bundleTargetInput.setText("", false)
+            bundlePlansPanel.removeAllViews()
+            bundlePlansPanel.visibility = View.GONE
             refreshPreview()
         }
 
@@ -969,19 +981,28 @@ class MainActivity : Activity() {
                 scheduleBundlePlansRefresh()
             }
         }
+        bundleTargetInput.setOnItemClickListener { parent, _, position, _ ->
+            val selectedValue = parent.getItemAtPosition(position).toString()
+            bundleTargetInput.setText(selectedValue, false)
+            bundleTargetInput.setSelection(selectedValue.length)
+            refreshPreview()
+            scheduleBundlePlansRefresh()
+        }
         bundleTargetInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val raw = s?.toString().orEmpty()
+                val normalized = normalizeDigits(raw).replace('٫', '.')
+                if (normalized != raw) {
+                    bundleTargetInput.setText(normalized)
+                    bundleTargetInput.setSelection(normalized.length)
+                    return
+                }
+                refreshPreview()
                 scheduleBundlePlansRefresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        denomSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                refreshPreview()
-            }
-        }
         // Build the phone lookup once per screen instead of scanning the full customer list
         // on every digit typed into the recipient field.
         val customerByPhone = customers.associateBy { cleanSyrianPhone(it.phone) }
@@ -1012,19 +1033,6 @@ class MainActivity : Activity() {
             }
         }
 
-        autoFillSwitch.setOnCheckedChangeListener { _, checked ->
-            if (settings.autoFillDenomination != checked) {
-                if (persistUiSettings(settings.copy(autoFillDenomination = checked))) refreshPreview()
-                else {
-                    autoFillSwitch.setOnCheckedChangeListener(null)
-                    autoFillSwitch.isChecked = settings.autoFillDenomination
-                    autoFillSwitch.setOnCheckedChangeListener { _, value ->
-                        if (persistUiSettings(settings.copy(autoFillDenomination = value))) refreshPreview()
-                    }
-                }
-            } else refreshPreview()
-        }
-
         phoneInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -1043,6 +1051,12 @@ class MainActivity : Activity() {
         refreshCustomerMatch(phoneInput.text.toString())
         if (opEntries.isNotEmpty()) updateDenominations(opSpinner.selectedItemPosition.coerceAtLeast(0))
         scheduleBundlePlansRefresh()
+    }
+
+    private fun matchingDenomination(op: OperatorData?, raw: String): Denomination? {
+        val normalized = normalizeDigits(raw).replace('٫', '.').replace(',', '.')
+        val units = normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        return op?.denominations?.firstOrNull { kotlin.math.abs(it.units - units) < 0.000001 }
     }
 
     private fun currentOperator(index: Int, entries: List<OperatorData>, phone: String): OperatorData? {
@@ -2093,18 +2107,18 @@ class MainActivity : Activity() {
         val serviceE: EditText?
 
         if (isMtn) {
-            // The two primary fields follow the reference screen: secret code and PIN.
-            pin = addField(pageBody, "الرمز السري للشريحة", currentCredentials.pin, true)
-            bin = addField(pageBody, "رمز PIN", currentCredentials.binCode, true)
-            distributor = addField(advanced, "رمز الموزع (اختياري)", currentCredentials.distributorCode, true)
-            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
+            // Show all everyday MTN credentials immediately; keep technical extras in Advanced.
+            pin = addField(pageBody, "الرقم السري للشريحة", currentCredentials.pin, true)
+            bin = addField(advanced, "رمز PIN / BIN الإضافي (اختياري)", currentCredentials.binCode, true)
+            distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
+            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
             serviceB = null; serviceC = null; serviceD = null; serviceE = null
         } else if (isSyriatel) {
-            // The two primary fields follow the Syriatel reference screen.
-            pin = addField(pageBody, "الرمز السري للشريحة", currentCredentials.pin, true)
+            // Show the SIM PIN, distributor code and distributor password without collapsing them.
+            pin = addField(pageBody, "الرقم السري للشريحة", currentCredentials.pin, true)
             distributor = addField(pageBody, "رمز الموزع", currentCredentials.distributorCode, true)
+            password = addField(pageBody, "كلمة مرور الموزع", currentCredentials.distributorPassword, true)
             bin = addField(advanced, "BIN إضافي (اختياري)", currentCredentials.binCode, true)
-            password = addField(advanced, "كلمة مرور الموزع (اختياري)", currentCredentials.distributorPassword, true)
             advanced.addView(text(
                 "أكواد خدمات سيريتل الإضافية. تبقى منفصلة عن حقلي الشريحة الأساسيين حتى لا تتغير الأكواد السابقة.",
                 11f, C_MUTED, false
@@ -2193,18 +2207,20 @@ class MainActivity : Activity() {
         if (isBuiltInCarrier) {
             pageBody.addView(label("مكان شريحة الاتصال"))
             val simGroup = RadioGroup(this).apply {
-                orientation = RadioGroup.HORIZONTAL
+                orientation = if (isCompactWidth()) RadioGroup.VERTICAL else RadioGroup.HORIZONTAL
                 setRtlCompat(this, true)
             }
             val sim1 = RadioButton(this).apply {
                 id = 0x534801
                 text = "الشريحة الأولى"
-                textSize = 19f
+                textSize = 20f
+                minHeight = dp(48)
             }
             val sim2 = RadioButton(this).apply {
                 id = 0x534802
                 text = "الشريحة الثانية"
-                textSize = 19f
+                textSize = 20f
+                minHeight = dp(48)
             }
             simGroup.addView(sim1, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             simGroup.addView(sim2, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
