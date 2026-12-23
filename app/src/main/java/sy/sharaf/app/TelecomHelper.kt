@@ -61,6 +61,19 @@ fun executeUssdCall(
     val encodedCode = rawUssdCode.replace("#", "%23")
     val action = if (directCallAllowed) Intent.ACTION_CALL else Intent.ACTION_DIAL
     val intent = Intent(action, Uri.parse("tel:$encodedCode")).apply {
+        // Best-effort compatibility hints for older dual-SIM firmware such as Samsung Duos.
+        // These are vendor-specific extras; the handset's dialer ultimately controls SIM routing.
+        val legacySlot = when (preferredSimId) {
+            "slot:0" -> 0
+            "slot:1" -> 1
+            else -> -1
+        }
+        if (directCallAllowed && legacySlot >= 0) {
+            putExtra("com.android.phone.force.slot", true)
+            putExtra("com.android.phone.extra.slot", legacySlot)
+            putExtra("simSlot", legacySlot)
+            putExtra("slot", legacySlot)
+        }
         if (Build.VERSION.SDK_INT >= 23 && directCallAllowed && preferredSimId.isNotBlank()) {
             runCatching {
                 val selected = getAvailableSims(context).firstOrNull { it.id == preferredSimId }?.handle
