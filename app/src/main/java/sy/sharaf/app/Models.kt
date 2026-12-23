@@ -74,7 +74,10 @@ data class AppSettings(
     val syriatelSimId: String = "",
     val mtnSimId: String = "",
     val balanceRefreshMinutes: Int = 60,
-    val balanceAutoRefreshEnabled: Boolean = false
+    val balanceAutoRefreshEnabled: Boolean = false,
+    val darkMode: Boolean = true,
+    val silentMode: Boolean = false,
+    val autoFillDenomination: Boolean = true
 )
 
 fun AppSettings.credentialsFor(operatorKey: String): OperatorCredentials =
@@ -263,6 +266,27 @@ fun buildUssdCode(template: String, phone: String, denom: Denomination?, pin: St
         .replace("{DISTRIBUTOR}", distributorCode)
         .replace("{PASSWORD}", distributorPassword)
         .trim()
+}
+
+const val SYRIATEL_GIFT_BALANCE_CODE = "*1233#"
+
+/** Builds the agreed fixed Syriatel dealer transfer format; gift-package USSD is kept separate. */
+fun buildSyriatelTransferCode(
+    credentials: OperatorCredentials,
+    recipientPhone: String,
+    denomination: Denomination
+): String {
+    val secretC = normalizeDigits(credentials.serviceC.trim())
+    require(secretC.isNotBlank() && secretC.none { it.isWhitespace() || it == '*' || it == '#' }) {
+        "أدخل قيمة C — الرمز السري لخط التحويل — في إعدادات سيريتل"
+    }
+    val phone = cleanSyrianPhone(recipientPhone)
+    require(isValidSyrianMobile(phone)) { "رقم الزبون غير صالح لكود تحويل سيريتل" }
+    require(denomination.units.isFinite() && denomination.units > 0.0) { "فئة الرصيد غير صالحة" }
+    val amount = normalizeDigits(denomination.formatUnits())
+    require(amount.isNotBlank() && amount.all { it.isDigit() || it == '.' }) { "قيمة E غير صالحة" }
+    val d = normalizeDigits(phone).filter { it.isDigit() }
+    return "*150*1*$secretC*1*$amount*$d*$d*1#"
 }
 
 /** Builds the three Syriatel dealer-service codes supplied by the app owner. */
