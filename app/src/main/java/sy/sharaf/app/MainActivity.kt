@@ -604,7 +604,7 @@ class MainActivity : Activity() {
                     val plans = runCatching { planTransferBundleOptions(op.denominations, target) }
                         .getOrElse { emptyList() }.take(3)
                     runOnUiThread {
-                        if (request != bundlePlanRequest || isFinishing || isDestroyed) return@runOnUiThread
+                        if (request != bundlePlanRequest || isFinishing) return@runOnUiThread
                         bundlePlansPanel.removeAllViews()
                         if (plans.isEmpty()) {
                             bundlePlansPanel.addView(text("لا توجد خطة مناسبة ضمن ست تحويلات لهذه الكمية.", 14f, C_MUTED, false), matchWrap())
