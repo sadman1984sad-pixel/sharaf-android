@@ -123,6 +123,50 @@ data class BalanceAlert(
     val timestamp: Long
 )
 
+data class BalanceCheckRecord(
+    val id: Long,
+    val operatorKey: String,
+    val amount: Double,
+    val checkedAt: Long,
+    val method: String,
+    val responseText: String = ""
+)
+
+fun serializeBalanceChecks(records: List<BalanceCheckRecord>): String {
+    val array = JSONArray()
+    records.take(200).forEach { record ->
+        array.put(JSONObject().apply {
+            put("id", record.id)
+            put("operatorKey", record.operatorKey)
+            put("amount", record.amount)
+            put("checkedAt", record.checkedAt)
+            put("method", record.method)
+            put("responseText", record.responseText)
+        })
+    }
+    return array.toString()
+}
+
+fun deserializeBalanceChecks(json: String): List<BalanceCheckRecord> = runCatching {
+    val array = JSONArray(json)
+    List(array.length()) { index ->
+        val item = array.getJSONObject(index)
+        BalanceCheckRecord(
+            id = item.optLong("id"),
+            operatorKey = item.optString("operatorKey"),
+            amount = item.optDouble("amount", Double.NaN),
+            checkedAt = item.optLong("checkedAt"),
+            method = item.optString("method", "manual"),
+            responseText = item.optString("responseText", "")
+        )
+    }.filter {
+        it.operatorKey in setOf(OperatorType.MTN.key, OperatorType.SYRIATEL.key) &&
+            it.amount.isFinite() && it.amount >= 0.0 && it.checkedAt > 0L &&
+            it.method in setOf("automatic", "manual")
+    }.sortedByDescending { it.checkedAt }.take(200)
+}.getOrDefault(emptyList())
+
+
 /** Notify only on entering the below-threshold state or when the seller changes the threshold. */
 fun shouldEmitBalanceThresholdAlert(
     amount: Double,
