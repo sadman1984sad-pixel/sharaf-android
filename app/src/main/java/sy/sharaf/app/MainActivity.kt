@@ -139,48 +139,26 @@ class MainActivity : Activity() {
     }
 
     private fun showSplashScreen() {
+        // Use the approved complete Sharaf splash artwork (not a placeholder logo).
+        // A normal JPEG drawable keeps this compatible with the app's minSdk 16.
         val splash = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackground(GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(7, 6, 18), Color.rgb(24, 8, 44), Color.rgb(7, 6, 18))
-            ))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(Color.BLACK)
         }
-        // The launcher and splash deliberately use the exact same artwork.
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.sharaf_logo)
+        val availableWidth = resources.displayMetrics.widthPixels - dp(24)
+        val availableHeight = resources.displayMetrics.heightPixels - dp(48)
+        val imageSize = minOf(dp(360), availableWidth, availableHeight).coerceAtLeast(dp(160))
+        val artwork = ImageView(this).apply {
+            setImageResource(R.drawable.sharaf_splash)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "شرف لتحويل الاتصالات"
+            contentDescription = "الهوية المعتمدة لتطبيق شرف لتحويل الرصيد"
+            adjustViewBounds = true
         }
-        splash.addView(logo, LinearLayout.LayoutParams(dp(232), dp(232)).apply {
+        splash.addView(artwork, LinearLayout.LayoutParams(imageSize, imageSize).apply {
             gravity = Gravity.CENTER
         })
-        val slogan = TextView(this).apply {
-            text = "كل تحويل… بثقة ووضوح"
-            gravity = Gravity.CENTER
-            textSize = 21f
-            setTextColor(Color.rgb(220, 190, 255))
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setShadowLayer(dp(8).toFloat(), 0f, 0f, C_PURPLE)
-            setPadding(dp(8), dp(10), dp(8), dp(18))
-        }
-        splash.addView(text("شرف", 30f, Color.rgb(236, 226, 248), true).apply {
-            gravity = Gravity.CENTER
-            setShadowLayer(dp(10).toFloat(), 0f, 0f, C_PURPLE)
-            setPadding(0, dp(2), 0, dp(2))
-        }, LinearLayout.LayoutParams(-1, -2))
-        splash.addView(text("لتحويل الرصيد", 18f, Color.rgb(190, 105, 255), true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(10))
-        }, LinearLayout.LayoutParams(-1, -2))
-        splash.addView(slogan, LinearLayout.LayoutParams(-1, -2))
-        val versionName = runCatching {
-            packageManager.getPackageInfo(packageName, 0).versionName
-                ?.substringBefore("-")?.takeIf { it.isNotBlank() }
-        }.getOrNull() ?: "1.6"
-        splash.addView(text("الإصدار $versionName", 13f, C_MUTED, false), LinearLayout.LayoutParams(-1, -2))
         setContentView(splash)
     }
 
