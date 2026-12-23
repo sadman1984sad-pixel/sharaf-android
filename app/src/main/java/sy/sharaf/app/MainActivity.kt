@@ -631,6 +631,7 @@ class MainActivity : Activity() {
         pageBody.addView(bundlePlansPanel, matchWrap())
         // Keep one stable transfer-bundle identity while the same input is being edited.
         val bundleTags = mutableMapOf<String, String>()
+        var scheduleBundlePlansRefresh: () -> Unit = {}
 
         fun renderBundlePlans(
             plans: List<TransferBundlePlan>,
@@ -697,7 +698,7 @@ class MainActivity : Activity() {
             bundlePlansPanel.visibility = View.VISIBLE
         }
 
-        fun scheduleBundlePlansRefresh() {
+        scheduleBundlePlansRefresh = {
             pendingBundlePlanRunnable?.let { bundlePlanHandler.removeCallbacks(it) }
             pendingBundlePlanRunnable = null
             bundlePlanFuture?.cancel(true)
