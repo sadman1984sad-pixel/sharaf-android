@@ -1643,27 +1643,41 @@ class MainActivity : Activity() {
     }
 
     private fun renderBalances() {
-        pageBody.addView(text("أرصدة الشرائح والمحاسبة", 19f, C_TEXT, true))
-        pageBody.addView(text("يعرض شرف آخر رد وصل من شبكة كل شركة، وإجمالي الرصيد الذي حوّلته العمليات الناجحة المسجلة داخل التطبيق.", 12f, C_MUTED, false))
+        pageBody.addView(text("أرصدة الشرائح والمحاسبة", 20f, C_TEXT, true))
+        pageBody.addView(text(
+            "يمكن فحص الرصيد تلقائياً أو يدوياً. يحفظ شرف كل قراءة مؤكدة، ويحسب التحويلات والأرباح من سجل العمليات الناجحة فقط.",
+            14f, C_MUTED, false
+        ))
 
         fun addCarrierCard(key: String, title: String) {
             val snapshot = storage.loadBalanceSnapshot(key)
-            val transferred = records.filter { it.operator.key == key && it.status == TransferStatus.SUCCEEDED }.sumOf { it.units }
+            val carrierRecords = records.filter { it.operator.key == key && it.status == TransferStatus.SUCCEEDED }
+            val transferred = carrierRecords.sumOf { it.units }
+            val profit = carrierRecords.sumOf { it.profitSyp }
             val pending = records.count { it.operator.key == key && it.status == TransferStatus.PENDING }
+            val currentCredentials = settings.credentialsFor(key)
+            val savedSimId = if (key == OperatorType.MTN.key) settings.mtnSimId else settings.syriatelSimId
+            val minimum = if (key == OperatorType.MTN.key) settings.mtnMinimumBalance else settings.syriatelMinimumBalance
             val card = cardColumn()
-            card.addView(text(title, 17f, C_TEXT, true))
+
+            card.addView(text(title, 19f, C_TEXT, true))
             card.addView(text(
-                snapshot.amount?.let { "الرصيد المتبقي حسب رد الشبكة: ${formatPlainNumber(it)}" }
-                    ?: "الرصيد الرقمي: لم يُستخرج بعد",
-                15f, C_BLUE, true
+                snapshot.amount?.let { "الرصيد المتبقي حسب آخر رد من الشبكة: ${formatPlainNumber(it)}" }
+                    ?: "الرصيد المتبقي: لم تُسجل قراءة رقمية بعد",
+                16f, C_BLUE, true
             ))
-            card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 13f, C_TEXT, false))
+            if (snapshot.updatedAt > 0L) {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(snapshot.updatedAt))
+                card.addView(text("آخر قراءة مؤكدة: $stamp", 12f, C_MUTED, false))
+            }
+            card.addView(text("إجمالي ما حُوّل بنجاح عبر شرف: ${formatPlainNumber(transferred)} وحدة", 14f, C_TEXT, true))
+            card.addView(text("الربح المحقق من هذه الشركة: ${formatPlainNumber(profit)} ل.س", 14f, C_BLUE, true))
             card.addView(text("عمليات بانتظار التأكيد: $pending", 12f, C_MUTED, false))
 
-            val currentCredentials = settings.credentialsFor(key)
+            card.addView(separator())
             card.addView(label("كود الاستعلام عن رصيد هذه الشريحة"))
             val balanceCodeInput = edit(
-                "أدخل كود USSD للاستعلام عن الرصيد",
+                "أدخل كود USSD الذي تزودك به الشركة",
                 false,
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             ).apply {
@@ -1672,14 +1686,10 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
             }
             card.addView(balanceCodeInput, matchWrap())
-            card.addView(text(
-                "أدخل الكود الذي يزوّدك به موزع الشركة. يُحفظ بشكل مشفّر ويُستخدم للاستعلام اليدوي والتلقائي.",
-                11f, C_MUTED, false
-            ))
             card.addView(button("حفظ كود استعلام الشريحة") {
                 val code = balanceCodeInput.text.toString().trim()
-                if (code.isBlank()) {
-                    toast("أدخل كود الاستعلام أولاً")
+                if (code.isBlank() || code.length > 120 || code.any { it.isWhitespace() }) {
+                    toast("أدخل كود USSD صحيحاً")
                 } else {
                     val updatedCredentials = currentCredentials.copy(balanceQueryCode = code)
                     val updatedMap = settings.operatorCredentials.toMutableMap().apply {
@@ -1688,53 +1698,133 @@ class MainActivity : Activity() {
                     val updatedSettings = settings.copy(operatorCredentials = updatedMap)
                     if (storage.saveSettings(updatedSettings)) {
                         settings = storage.loadSettings()
-                        val savedCode = settings.credentialsFor(key).balanceQueryCode
-                        if (savedCode == code) {
+                        if (settings.credentialsFor(key).balanceQueryCode == code) {
                             toast("تم حفظ كود الاستعلام مشفّراً لشريحة $title")
-                        } else {
-                            toast("لم يتم التحقق من حفظ كود الاستعلام")
-                        }
+                            showPage("balances")
+                        } else toast("لم يتم التحقق من حفظ كود الاستعلام")
+                    } else toast("تعذر حفظ كود الاستعلام. تحقق من إعداد التخزين الآمن.")
+                }
+            }, matchWrap())
+
+            card.addView(button("فتح كود الاستعلام يدوياً") {
+                val code = balanceCodeInput.text.toString().trim()
+                if (code.isBlank()) {
+                    toast("أدخل كود الاستعلام واحفظه أولاً")
+                } else {
+                    runCatching { executeUssdCall(this, code, savedSimId, directCallAllowed = false) }
+                        .onFailure { toast(it.message ?: "تعذر فتح شاشة الاتصال") }
+                }
+            }, matchWrap())
+
+            val manualAmountInput = edit(
+                "اكتب الرصيد الذي ظهر من الشركة",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            )
+            manualAmountInput.textSize = 21f
+            card.addView(label("إدخال الرصيد يدوياً بعد ظهور رد الشركة"))
+            card.addView(manualAmountInput, matchWrap())
+            card.addView(button("حفظ قراءة الرصيد اليدوية") {
+                val raw = normalizeDigits(manualAmountInput.text.toString())
+                    .replace('٫', '.').replace(',', '.')
+                val amount = raw.toDoubleOrNull()
+                if (amount == null || !amount.isFinite() || amount < 0.0) {
+                    toast("أدخل قيمة رصيد صحيحة كما ظهرت من الشركة")
+                } else {
+                    val checkedAt = System.currentTimeMillis()
+                    val response = "إدخال يدوي من البائع"
+                    val snapshotSaved = storage.saveBalanceSnapshot(
+                        BalanceSnapshot(key, response, amount, checkedAt, "")
+                    )
+                    val historySaved = storage.appendBalanceCheck(
+                        BalanceCheckRecord(checkedAt, key, amount, checkedAt, "manual", response)
+                    )
+                    if (!snapshotSaved || !historySaved) {
+                        toast("تعذر حفظ قراءة الرصيد اليدوية")
                     } else {
-                        toast("تعذر حفظ كود الاستعلام. تحقق من إعداد التخزين الآمن.")
+                        if (storage.shouldNotifyBalanceThreshold(key, amount, minimum) && minimum != null) {
+                            storage.appendBalanceAlert(
+                                BalanceAlert(checkedAt, key, amount, minimum, checkedAt)
+                            )
+                            runCatching { BalanceNotificationHelper.show(this, key, amount, minimum) }
+                        }
+                        toast("تم حفظ الرصيد اليدوي في سجل الفحوصات")
+                        showPage("balances")
                     }
                 }
-            })
+            }, matchWrap())
+
+            card.addView(separator())
+            card.addView(label("تنبيه الحد الأدنى للرصيد"))
+            val thresholdInput = edit(
+                "حدد الحد الأدنى للرصيد (اتركه فارغاً لإيقاف التنبيه)",
+                false,
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            ).apply {
+                minimum?.let { setText(formatPlainNumber(it)) }
+                textSize = 20f
+            }
+            card.addView(thresholdInput, matchWrap())
+            card.addView(button("حفظ الحد الأدنى لشريحة $title") {
+                val raw = normalizeDigits(thresholdInput.text.toString().trim())
+                    .replace('٫', '.').replace(',', '.')
+                val value = if (raw.isBlank()) null else raw.toDoubleOrNull()
+                if (raw.isNotBlank() && (value == null || !value.isFinite() || value < 0.0)) {
+                    toast("أدخل حداً أدنى صحيحاً أو اترك الحقل فارغاً")
+                } else {
+                    val updated = if (key == OperatorType.MTN.key) {
+                        settings.copy(mtnMinimumBalance = value)
+                    } else {
+                        settings.copy(syriatelMinimumBalance = value)
+                    }
+                    if (storage.saveSettings(updated)) {
+                        settings = storage.loadSettings()
+                        toast(if (value == null) "تم إيقاف تنبيه الحد الأدنى لشريحة $title"
+                            else "تم حفظ حد التنبيه لشريحة $title")
+                        showPage("balances")
+                    } else toast("تعذر حفظ حد الرصيد الأدنى")
+                }
+            }, matchWrap())
+
             if (snapshot.responseText.isNotBlank()) {
                 card.addView(text("رد الشركة: ${snapshot.responseText}", 12f, C_MUTED, false))
-            }
-            if (snapshot.updatedAt > 0L) {
-                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(snapshot.updatedAt))
-                card.addView(text("آخر استعلام ناجح: $stamp", 11f, C_MUTED, false))
-            } else {
-                card.addView(text("لم يصل استعلام ناجح بعد", 11f, C_MUTED, false))
             }
             if (snapshot.error.isNotBlank()) {
                 card.addView(text("حالة الاستعلام: ${snapshot.error}", 12f, Color.rgb(235, 165, 90), false))
             }
             pageBody.addView(card)
         }
+
         addCarrierCard(OperatorType.MTN.key, "رصيد شريحة MTN")
         addCarrierCard(OperatorType.SYRIATEL.key, "رصيد شريحة سيريتل")
 
         pageBody.addView(separator())
-        pageBody.addView(text("تحديث الأرصدة تلقائياً", 16f, C_TEXT, true))
-        val intervalValues = listOf(15, 30, 60, 120, 360, 720, 1440)
-        val intervalLabels = listOf("كل 15 دقيقة (أدنى مدة للنظام)", "كل 30 دقيقة", "كل ساعة", "كل ساعتين", "كل 6 ساعات", "كل 12 ساعة", "كل 24 ساعة")
+        pageBody.addView(text("الفحص التلقائي", 18f, C_TEXT, true))
+        pageBody.addView(text(
+            "عند تفعيل الفحص الدوري، يستعلم شرف عن الشريحتين اللتين حددتهما لكل شركة ويحفظ كل قراءة رقمية مؤكدة.",
+            13f, C_MUTED, false
+        ))
+        val intervalValues = listOf(15, 30, 60, 120, 180, 360, 720, 1440)
+        val intervalLabels = listOf(
+            "كل 15 دقيقة (أدنى مدة للنظام)", "كل 30 دقيقة", "كل ساعة", "كل ساعتين",
+            "كل 3 ساعات", "كل 6 ساعات", "كل 12 ساعة", "كل 24 ساعة"
+        )
         val intervalSpinner = spinner(intervalLabels)
         val selected = intervalValues.indexOf(settings.balanceRefreshMinutes).let { if (it < 0) 2 else it }
         intervalSpinner.setSelection(selected)
-        pageBody.addView(label("الفترة بين الاستعلامات"))
+        pageBody.addView(label("الفترة بين الفحوصات التلقائية"))
         pageBody.addView(intervalSpinner, matchWrap())
-        pageBody.addView(button("حفظ فترة التحديث") {
-            val minutes = intervalValues.getOrElse(intervalSpinner.selectedItemPosition) { 60 }
+        pageBody.addView(button("حفظ فترة الفحص") {
+            val minutes = intervalValues.getOrElse(intervalSpinner.selectedItemPosition) { 180 }
             val updated = settings.copy(balanceRefreshMinutes = minutes)
             if (storage.saveSettings(updated)) {
                 settings = storage.loadSettings()
                 scheduleBalanceRefresh()
-                toast("تم حفظ فترة التحديث")
-            } else toast("تعذر حفظ فترة التحديث")
-        })
-        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف التحديث التلقائي" else "تفعيل التحديث التلقائي") {
+                toast("تم حفظ فترة الفحص")
+            } else toast("تعذر حفظ فترة الفحص")
+        }, matchWrap())
+
+        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
             if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
                 checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
                 pendingBalanceAutoEnable = true
@@ -1742,24 +1832,62 @@ class MainActivity : Activity() {
             } else {
                 updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
             }
-        })
-        pageBody.addView(button("استعلام عن الشريحتين الآن") {
-            if (Build.VERSION.SDK_INT >= 23 &&
-                checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+        }, matchWrap())
+
+        pageBody.addView(button("فحص الشريحتين الآن") {
+            if (Build.VERSION.SDK_INT < 26) {
+                toast("هذا الهاتف يتطلب الفحص اليدوي: افتح كود الاستعلام لكل شريحة، ثم أدخل الرصيد الظاهر واحفظه في السجل.")
+            } else if (checkSelfPermissionCompat(Manifest.permission.CALL_PHONE).not()) {
                 pendingBalanceRefresh = true
                 requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
-            } else {
-                enqueueBalanceRefresh()
-            }
-        })
+            } else enqueueBalanceRefresh()
+        }, matchWrap())
+
         pageBody.addView(text(
             if (Build.VERSION.SDK_INT >= 26)
-                "يتطلب الاستعلام التلقائي Android 8.0 أو أحدث، وإذن الاتصال، وكود استعلام معتمداً وشريحة محددة لكل شركة. قد يؤخر Android التنفيذ في وضع توفير الطاقة."
+                "يتطلب الفحص التلقائي Android 8.0 أو أحدث، وإذن الاتصال، وكود USSD معتمداً وشريحة محددة لكل شركة. يحدد Android وقت التنفيذ ضمن نافذة تقريبية، وقد يؤخره وضع توفير الطاقة."
             else
-                "هذا الهاتف لا يدعم قراءة رد USSD في الخلفية. يمكن استخدام كود الاستعلام يدوياً من تطبيق الهاتف.",
-            11f, C_MUTED, false
+                "على هذا الهاتف القديم يتوفر الفحص اليدوي: افتح كود الشركة من بطاقة الشريحة، واختر SIM المناسبة، ثم أدخل الرصيد الذي ظهر واحفظه. الفحص التلقائي لرد USSD غير مدعوم هنا.",
+            12f, C_MUTED, false
         ))
-        pageBody.addView(text("ملاحظة: إجمالي التحويلات يعتمد على العمليات التي أكدت نجاحها داخل سجل شرف فقط؛ التحويلات الخارجية لا تُضاف تلقائياً دون سجل من شركة الاتصالات.", 11f, C_MUTED, false))
+
+        pageBody.addView(separator())
+        pageBody.addView(text("سجل قراءات الرصيد", 18f, C_TEXT, true))
+        val checks = storage.loadBalanceChecks()
+        if (checks.isEmpty()) {
+            pageBody.addView(text("لا توجد قراءات محفوظة بعد.", 13f, C_MUTED, false))
+        } else {
+            checks.take(30).forEach { check ->
+                val carrier = if (check.operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(check.checkedAt))
+                val method = if (check.method == "automatic") "تلقائي" else "يدوي"
+                pageBody.addView(text(
+                    "$carrier • ${formatPlainNumber(check.amount)} • $stamp • $method",
+                    14f, C_TEXT, false
+                ), matchWrap())
+            }
+        }
+
+        pageBody.addView(separator())
+        pageBody.addView(text("سجل تنبيهات الحد الأدنى", 18f, C_TEXT, true))
+        val alerts = storage.loadBalanceAlerts()
+        if (alerts.isEmpty()) {
+            pageBody.addView(text("لم يصل أي تنبيه انخفاض رصيد بعد.", 13f, C_MUTED, false))
+        } else {
+            alerts.take(30).forEach { alert ->
+                val carrier = if (alert.operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(alert.timestamp))
+                pageBody.addView(text(
+                    "$carrier • الرصيد ${formatPlainNumber(alert.amount)} • الحد ${formatPlainNumber(alert.minimumBalance)} • $stamp",
+                    14f, Color.rgb(235, 165, 90), false
+                ), matchWrap())
+            }
+        }
+
+        pageBody.addView(text(
+            "سجل الأرباح مستقل في سجل التحويلات: لا يُحتسب الربح إلا من عملية أكد البائع نجاحها. الأرصدة الخارجية التي حوّلتها خارج شرف لا تدخل في الحساب تلقائياً.",
+            12f, C_MUTED, false
+        ))
     }
 
     private fun updateBalanceAutoRefresh(enabled: Boolean) {
