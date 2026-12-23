@@ -121,14 +121,15 @@ class UssdBalanceWorker(
 
 
 object BalanceNotificationHelper {
-    fun show(context: Context, operatorKey: String, amount: Double, minimum: Double) {
+    private const val CHANNEL_ID = "sharaf_low_balance"
+
+    fun prepare(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "sharaf_low_balance"
-        if (manager.getNotificationChannel(channelId) == null) {
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    channelId,
+                    CHANNEL_ID,
                     "تنبيهات انخفاض رصيد الشرائح",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
@@ -136,6 +137,13 @@ object BalanceNotificationHelper {
                 }
             )
         }
+    }
+
+    fun show(context: Context, operatorKey: String, amount: Double, minimum: Double) {
+        if (Build.VERSION.SDK_INT < 26) return
+        prepare(context)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = CHANNEL_ID
         val carrier = if (operatorKey == OperatorType.MTN.key) "MTN" else "سيريتل"
         val notification = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
