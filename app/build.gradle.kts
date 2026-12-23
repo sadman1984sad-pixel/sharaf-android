@@ -11,8 +11,8 @@ android {
         applicationId = "sy.sharaf.app"
         minSdk = 16
         targetSdk = 28
-        versionCode = 6
-        versionName = "1.5-quick-transfer"
+        versionCode = 7
+        versionName = "1.6"
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
 
