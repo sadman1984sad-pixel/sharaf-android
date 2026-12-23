@@ -1914,7 +1914,9 @@ class MainActivity : Activity() {
     }
 
     private fun enqueueBalanceRefresh() {
-        val request = OneTimeWorkRequestBuilder<UssdBalanceWorker>().build()
+        val request = OneTimeWorkRequestBuilder<UssdBalanceWorker>()
+            .setInputData(androidx.work.Data.Builder().putString("method", "manual").build())
+            .build()
         WorkManager.getInstance(this).enqueueUniqueWork(
             "$BALANCE_WORK_NAME-manual",
             ExistingWorkPolicy.REPLACE,
