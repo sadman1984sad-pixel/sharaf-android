@@ -177,6 +177,17 @@ class ModelsTest {
         assertEquals(0.60, mtn.denominations.first { it.units == 12.0 }.price, 0.0001)
     }
 
+    @Test fun directDenominationLookupMatchesTypedArabicAndWesternNumbers() {
+        val operator = OperatorData(
+            OperatorType.MTN, "MTN", listOf("094"), "USD",
+            listOf(Denomination(100.0, 0.83), Denomination(125.5, 1.04))
+        )
+        assertEquals(100.0, findMatchingDenomination(operator, "١٠٠")!!.units, 0.0001)
+        assertEquals(125.5, findMatchingDenomination(operator, "125.5")!!.units, 0.0001)
+        assertNull(findMatchingDenomination(operator, "100.01"))
+        assertNull(findMatchingDenomination(operator, ""))
+    }
+
     @Test fun manuallyAddedDenominationsAreAvailableAndSortedForCarrier() {
         val updated = addDenominationToCatalog(DEFAULT_CATALOG_JSON, "mtn", "١٢٣٤", "١.٢٥")
         val mtn = validateCatalog(updated).values.first { it.type.key == "mtn" }
