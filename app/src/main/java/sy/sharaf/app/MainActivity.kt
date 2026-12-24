@@ -1307,7 +1307,8 @@ class MainActivity : Activity() {
                     baseCostSyp = price?.first ?: 0.0, profitSyp = price?.second ?: 0.0,
                     finalPriceSyp = price?.third ?: 0.0, status = TransferStatus.PENDING, note = note
                 )) + records
-                check(storage.saveRecords(records)) { "تعذر حفظ سجل التحويل" }
+                storage.saveRecords(records)
+                check(storage.loadRecords().any { it.id == now }) { "تعذر حفظ سجل التحويل" }
                 if (Build.VERSION.SDK_INT >= 26 && onOpened == null) {
                     toast("تم إرسال طلب التحويل إلى الشركة؛ ننتظر رد الشبكة لتحديث الحالة")
                     transferUssdExecutor.execute {
