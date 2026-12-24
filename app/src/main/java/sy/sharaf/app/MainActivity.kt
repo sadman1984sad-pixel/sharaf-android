@@ -2684,27 +2684,33 @@ class MainActivity : Activity() {
             catalogJson = updated
             operators = parsed
         }
-        fun renderRows() {
+        lateinit var renderRows: () -> Unit
+        lateinit var editCategory: (Denomination?) -> Unit
+        lateinit var deleteCategory: (Denomination) -> Unit
+
+        renderRows = {
             panel.removeAllViews()
-            val latest = operators.values.firstOrNull { it.type.key == operatorKey } ?: return
-            panel.addView(text("عدد الفئات: ${latest.denominations.size}", 14f, C_BLUE, true))
-            panel.addView(button("إضافة فئة جديدة") { editCategory(null) }, matchWrap())
-            latest.denominations.sortedBy { it.units }.forEach { category ->
-                val card = cardColumn()
-                card.addView(text("${category.formatUnits()} وحدة", 17f, C_TEXT, true))
-                card.addView(text("سعر الفئة: ${formatPlainNumber(category.price)}", 13f, C_MUTED, false))
-                val compact = isCompactWidth()
-                val actions = LinearLayout(this).apply { orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
-                actions.addView(button("تعديل الفئة") { editCategory(category) },
-                    if (compact) LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(4) }
-                    else LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(4) })
-                actions.addView(button("حذف الفئة") { deleteCategory(category) },
-                    if (compact) LinearLayout.LayoutParams(-1, dp(54))
-                    else LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(4) })
-                card.addView(actions); panel.addView(card)
+            val latest = operators.values.firstOrNull { it.type.key == operatorKey }
+            if (latest != null) {
+                panel.addView(text("عدد الفئات: ${latest.denominations.size}", 14f, C_BLUE, true))
+                panel.addView(button("إضافة فئة جديدة") { editCategory(null) }, matchWrap())
+                latest.denominations.sortedBy { it.units }.forEach { category ->
+                    val card = cardColumn()
+                    card.addView(text("${category.formatUnits()} وحدة", 17f, C_TEXT, true))
+                    card.addView(text("سعر الفئة: ${formatPlainNumber(category.price)}", 13f, C_MUTED, false))
+                    val compact = isCompactWidth()
+                    val actions = LinearLayout(this).apply { orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+                    actions.addView(button("تعديل الفئة") { editCategory(category) },
+                        if (compact) LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(4) }
+                        else LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(4) })
+                    actions.addView(button("حذف الفئة") { deleteCategory(category) },
+                        if (compact) LinearLayout.LayoutParams(-1, dp(54))
+                        else LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(4) })
+                    card.addView(actions); panel.addView(card)
+                }
             }
         }
-        fun editCategory(existing: Denomination?) {
+        editCategory = { existing ->
             val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)) }
             val units = edit("كمية الرصيد", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
                 existing?.let { setText(formatPlainNumber(it.units)) }
@@ -2724,17 +2730,21 @@ class MainActivity : Activity() {
                         .onFailure { toast(it.message ?: "تعذر حفظ الفئة") }
                 }.show()
         }
-        fun deleteCategory(category: Denomination) {
+        deleteCategory = { category ->
             val current = operators.values.firstOrNull { it.type.key == operatorKey }
-            if ((current?.denominations?.size ?: 0) <= 1) { toast("يجب إبقاء فئة واحدة على الأقل لكل شركة"); return }
-            AlertDialog.Builder(this).setMessage("حذف فئة ${category.formatUnits()} وحدة من ${operator.name}؟")
-                .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
-                    runCatching { persistCatalog(removeDenominationFromCatalog(catalogJson, operatorKey, category.units)) }
-                        .onSuccess { toast("تم حذف الفئة"); renderRows() }
-                        .onFailure { toast(it.message ?: "تعذر حذف الفئة") }
-                }.show()
+            if ((current?.denominations?.size ?: 0) <= 1) {
+                toast("يجب إبقاء فئة واحدة على الأقل لكل شركة")
+            } else {
+                AlertDialog.Builder(this).setMessage("حذف فئة ${category.formatUnits()} وحدة من ${operator.name}؟")
+                    .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
+                        runCatching { persistCatalog(removeDenominationFromCatalog(catalogJson, operatorKey, category.units)) }
+                            .onSuccess { toast("تم حذف الفئة"); renderRows() }
+                            .onFailure { toast(it.message ?: "تعذر حذف الفئة") }
+                    }.show()
+            }
         }
-        renderRows(); dialog.show()
+        renderRows()
+        dialog.show()
     }
 
     private fun renderOperatorSettings(operatorKey: String) {
