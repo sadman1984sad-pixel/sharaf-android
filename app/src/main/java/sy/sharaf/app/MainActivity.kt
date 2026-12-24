@@ -3002,6 +3002,53 @@ class MainActivity : Activity() {
             }, matchWrap())
         }
 
+        if (isBuiltInCarrier) {
+            pageBody.addView(separator())
+            pageBody.addView(text("إدارة فئات $displayName", 18f, C_TEXT, true))
+            pageBody.addView(text("الفئات المحفوظة لهذه الشركة فقط. يمكنك تعديل القيمة والسعر أو حذف الفئة.", 12f, C_MUTED, false))
+            val currentDenoms = operator.denominations.sortedBy { it.units }
+            if (currentDenoms.isEmpty()) {
+                pageBody.addView(text("لا توجد فئات محفوظة لهذه الشركة.", 13f, C_MUTED, false))
+            } else currentDenoms.forEach { denomination ->
+                val row = LinearLayout(this).apply {
+                    orientation = if (isCompactWidth()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                }
+                val info = text("${denomination.formatUnits()} وحدة  •  ${formatPlainNumber(denomination.price)} ${if (operator.currency.equals("USD", true)) "$" else "ل.س"}", 14f, C_TEXT, true)
+                row.addView(info, if (isCompactWidth()) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(button("تعديل") {
+                    val units = edit("قيمة الفئة", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply { setText(denomination.formatUnits()) }
+                    val price = edit("السعر", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply { setText(formatPlainNumber(denomination.price)) }
+                    val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(label("قيمة الفئة")); addView(units, matchWrap()); addView(label("السعر")); addView(price, matchWrap()) }
+                    AlertDialog.Builder(this).setTitle("تعديل فئة $displayName").setView(content)
+                        .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
+                            runCatching {
+                                val updated = updateDenominationInCatalog(catalogJson, operatorKey, denomination.units, units.text.toString(), price.text.toString())
+                                val verified = validateCatalog(updated)
+                                check(persistCatalog(updated)) { "تعذر حفظ التعديل" }
+                                catalogJson = updated; operators = verified
+                            }.onSuccess { toast("تم تعديل الفئة وحفظها"); showPage("settings", remember = false) }
+                                .onFailure { toast(it.message ?: "تعذر تعديل الفئة") }
+                        }.show()
+                })
+                row.addView(button("حذف") {
+                    AlertDialog.Builder(this).setTitle("حذف الفئة")
+                        .setMessage("هل تريد حذف فئة ${denomination.formatUnits()} من $displayName؟")
+                        .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
+                            runCatching {
+                                val updated = deleteDenominationFromCatalog(catalogJson, operatorKey, denomination.units)
+                                val verified = validateCatalog(updated)
+                                check(persistCatalog(updated)) { "تعذر حفظ الحذف" }
+                                catalogJson = updated; operators = verified
+                            }.onSuccess { toast("تم حذف الفئة"); showPage("settings", remember = false) }
+                                .onFailure { toast(it.message ?: "تعذر حذف الفئة") }
+                        }.show()
+                })
+                pageBody.addView(row, matchWrap())
+            }
+        }
+
         pageBody.addView(text(
             if (Build.VERSION.SDK_INT >= 18)
                 "يتم تشفير بيانات الشريحة محلياً. لا تظهر الرموز بعد مغادرة هذه الشاشة."
