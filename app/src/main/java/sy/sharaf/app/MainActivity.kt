@@ -769,6 +769,7 @@ class MainActivity : Activity() {
         // Keep one stable transfer-bundle identity while the same input is being edited.
         val bundleTags = mutableMapOf<String, String>()
         var scheduleBundlePlansRefresh: () -> Unit = {}
+        var updateBundlePrice: (List<TransferBundlePlan>, OperatorData) -> Unit = { _, _ -> }
 
         fun renderBundlePlans(
             plans: List<TransferBundlePlan>,
@@ -892,6 +893,7 @@ class MainActivity : Activity() {
                             }
                             result.onSuccess { plans ->
                                 renderBundlePlans(plans, phone, op, target)
+                                updateBundlePrice(plans, op)
                             }.onFailure { error ->
                                 if (error !is CancellationException) {
                                     bundlePlansPanel.removeAllViews()
@@ -936,6 +938,25 @@ class MainActivity : Activity() {
         priceColumn.addView(priceText.apply { textSize = 23f; gravity = Gravity.CENTER })
         val breakdown = text("يُحسب وفق إعداداتك", 13f, C_MUTED, false)
         priceColumn.addView(breakdown)
+        updateBundlePrice = { plans, op ->
+            val bestPlan = plans.firstOrNull()
+            if (bestPlan == null) {
+                priceText.text = "—"
+                breakdown.text = "لا توجد خطة تحويل مناسبة"
+            } else {
+                val costs = bestPlan.denominations.map { calculatePrice(op, it) }
+                if (costs.all { it != null }) {
+                    val baseTotal = costs.filterNotNull().sumOf { it.first }
+                    val profitTotal = costs.filterNotNull().sumOf { it.second }
+                    val finalTotal = costs.filterNotNull().sumOf { it.third }
+                    priceText.text = formatPlainNumber(finalTotal) + " ل.س"
+                    breakdown.text = "تكلفة الخطة: ${formatPlainNumber(baseTotal)} • الربح: ${formatPlainNumber(profitTotal)}"
+                } else {
+                    priceText.text = "أدخل سعر الصرف"
+                    breakdown.text = "اضبط سعر الصرف في إعدادات الشركة"
+                }
+            }
+        }
         val balanceParams = if (compactWidth) {
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
         } else LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) }
@@ -1075,8 +1096,9 @@ class MainActivity : Activity() {
                 breakdown.text = "اختر الشركة أولاً"
             } else if (denom == null) {
                 balanceText.text = if (typedCategory.isBlank()) "—" else typedCategory
-                priceText.text = "—"
-                breakdown.text = "لا توجد فئة مطابقة؛ استخدم خطط التحويل"
+                priceText.text = if (typedCategory.isBlank()) "—" else "جارٍ حساب السعر…"
+                breakdown.text = if (typedCategory.isBlank()) "اختر فئة أو اكتب المبلغ" else
+                    "جارٍ حساب أفضل خطة من الفئات المتاحة"
             } else {
                 val price = calculatePrice(selected, denom)
                 balanceText.text = denom.formatUnits()
@@ -1104,6 +1126,27 @@ class MainActivity : Activity() {
             bundlePlansPanel.visibility = View.GONE
             refreshPreview()
         }
+
+        pageBody.addView(button("عرض فئات التحويل") {
+            val phone = cleanSyrianPhone(phoneInput.text.toString())
+            val selectedOp = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
+            if (selectedOp == null || selectedOp.denominations.isEmpty()) {
+                toast("اختر شركة الاتصالات أولاً")
+            } else {
+                val categoryLabels = selectedOp.denominations.map { it.formatUnits() + " وحدة" }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("فئات ${selectedOp.name}")
+                    .setItems(categoryLabels) { _, which ->
+                        val selectedValue = selectedOp.denominations[which].formatUnits()
+                        bundleTargetInput.setText(selectedValue, false)
+                        bundleTargetInput.setSelection(bundleTargetInput.text.length)
+                        refreshPreview()
+                        scheduleBundlePlansRefresh()
+                    }
+                    .setNegativeButton("إغلاق", null)
+                    .show()
+            }
+        }, matchWrap())
 
         opSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
