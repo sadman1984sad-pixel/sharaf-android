@@ -111,7 +111,7 @@ jobs:
             "$ALIGNED"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$OUTPUT" | tee "$RUNNER_TEMP/sharaf-signature.txt"
           ACTUAL="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2); exit}' "$RUNNER_TEMP/sharaf-signature.txt" | tr -d ':')"
-          EXPECTED="$(printf '%s' '3B:38:F8:5A:C9:84:82:75:06:2E:38:20:9A:29:85:68:5D:4A:D5:9A:35:BE:6C:76:9D:F3:7C:52:5F:52:06:4F' | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          EXPECTED="$(printf '%s' '68:EF:B3:1B:C9:00:F0:24:06:38:F5:BE:24:F7:35:C5:94:B9:2B:2D:F3:A1:C0:16:7F:7B:AF:C4:B3:A3:A2:B5' | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           test "$ACTUAL" = "$EXPECTED"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$OUTPUT" | grep -F "package: name='sy.sharaf.app' versionCode='10' versionName='1.9'"
           sha256sum "$OUTPUT"
