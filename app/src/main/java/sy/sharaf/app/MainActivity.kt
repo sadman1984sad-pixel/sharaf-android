@@ -3016,7 +3016,7 @@ class MainActivity : Activity() {
                     setPadding(dp(8), dp(6), dp(8), dp(6))
                 }
                 val info = text("${denomination.formatUnits()} وحدة  •  ${formatPlainNumber(denomination.price)} ${if (operator.currency.equals("USD", true)) "$" else "ل.س"}", 14f, C_TEXT, true)
-                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(info, if (isCompactWidth()) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(button("تعديل") {
                     val units = edit("قيمة الفئة", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply { setText(denomination.formatUnits()) }
                     val price = edit("السعر", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply { setText(formatPlainNumber(denomination.price)) }
