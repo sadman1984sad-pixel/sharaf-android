@@ -5,7 +5,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class DenominationManagementTest {
-    private val catalog = """{"operators":{"mtn":{"denominations":[{"units":10,"price":1},{"units":20,"price":2}]},"syriatel":{"denominations":[{"units":5,"price":3},{"units":15,"price":4}]}}}"""
+    private val catalog = """{"operators":{"mtn":{"name":"MTN","prefixes":["094"],"price_currency":"USD","denominations":[{"units":10,"price":1},{"units":20,"price":2}]},"syriatel":{"name":"Syriatel","prefixes":["093"],"price_currency":"SYP_NEW","denominations":[{"units":5,"price":3},{"units":15,"price":4}]}}}"""
 
     @Test fun editsOnlySelectedCarrierDenomination() {
         val updated = updateDenominationInCatalog(catalog, "syriatel", 5.0, "7", "3.5")
@@ -22,7 +22,7 @@ class DenominationManagementTest {
     }
 
     @Test fun refusesDeletingLastCarrierDenomination() {
-        val single = """{"operators":{"syriatel":{"denominations":[{"units":5,"price":3}]}}}"""
+        val single = """{"operators":{"syriatel":{"name":"Syriatel","prefixes":["093"],"price_currency":"SYP_NEW","denominations":[{"units":5,"price":3}]}}}"""
         assertThrows(IllegalArgumentException::class.java) {
             deleteDenominationFromCatalog(single, "syriatel", 5.0)
         }
