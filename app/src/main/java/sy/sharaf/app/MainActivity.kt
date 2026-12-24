@@ -1076,7 +1076,7 @@ class MainActivity : Activity() {
             } else if (denom == null) {
                 balanceText.text = if (typedCategory.isBlank()) "—" else typedCategory
                 priceText.text = "—"
-                breakdown.text = "لا توجد فئة مطابقة؛ استخدم خطط التحويل"
+                breakdown.text = "لا توجد فئة مطابقة؛ أضف هذه الفئة أو عدّلها من إعدادات الشركة"
             } else {
                 val price = calculatePrice(selected, denom)
                 balanceText.text = denom.formatUnits()
@@ -1702,27 +1702,34 @@ class MainActivity : Activity() {
                 item.addView(text("الحالة: ${record.status.title}", 13f,
                     if (record.status == TransferStatus.SUCCEEDED) C_BLUE else C_MUTED, true))
                 item.addView(text("الربح المحتسب: ${formatPlainNumber(if (record.status == TransferStatus.SUCCEEDED) record.profitSyp else 0.0)} ل.س", 12f, C_MUTED, false))
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val compactActions = isCompactWidth()
+                val row = LinearLayout(this).apply {
+                    orientation = if (compactActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                }
+                fun historyActionParams(index: Int): LinearLayout.LayoutParams =
+                    if (compactActions) LinearLayout.LayoutParams(-1, dp(58)).apply {
+                        if (index > 0) topMargin = dp(5)
+                    } else LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                        if (index > 0) leftMargin = dp(5)
+                    }
                 if (record.status == TransferStatus.PENDING) {
-                    row.addView(button("تأكيد النجاح") { updateRecord(record.id, TransferStatus.SUCCEEDED) },
-                        LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
-                    row.addView(button("تأكيد الفشل") { updateRecord(record.id, TransferStatus.FAILED) },
-                        LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
+                    row.addView(button("تأكيد نجاح التحويل") { updateRecord(record.id, TransferStatus.SUCCEEDED) }, historyActionParams(0))
+                    row.addView(button("تأكيد فشل التحويل") { updateRecord(record.id, TransferStatus.FAILED) }, historyActionParams(1))
                 } else {
-                    row.addView(button("تغيير الحالة") {
+                    row.addView(button("تعديل حالة التحويل") {
                         val names = arrayOf("بانتظار التأكيد", "ناجحة", "فاشلة")
                         AlertDialog.Builder(this).setTitle("تعديل حالة العملية")
                             .setItems(names) { _, which -> updateRecord(record.id, TransferStatus.values()[which]) }.show()
-                    }, LinearLayout.LayoutParams(0, dp(54), 1f))
+                    }, historyActionParams(0))
                 }
-                row.addView(button("حذف") {
+                row.addView(button("حذف العملية") {
                     AlertDialog.Builder(this).setMessage("حذف هذه العملية؟").setNegativeButton("إلغاء", null)
                         .setPositiveButton("حذف") { _, _ ->
                             records = records.filterNot { it.id == record.id }
                             storage.saveRecords(records)
                             renderHistory()
                         }.show()
-                }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(6) })
+                }, historyActionParams(if (record.status == TransferStatus.PENDING) 2 else 1))
                 item.addView(row)
                 results.addView(item)
             }
@@ -2215,17 +2222,17 @@ class MainActivity : Activity() {
             } else toast("تعذر حفظ فترة الفحص")
         }, matchWrap())
 
-        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
-            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT < 26) {
-                toast("الفحص التلقائي لرد USSD غير مدعوم على هذا الإصدار. استخدم الفحص اليدوي من بطاقة كل شريحة.")
-            } else if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
-                checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-                pendingBalanceAutoEnable = true
-                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
-            } else {
-                updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
-            }
-        }, matchWrap())
+        if (Build.VERSION.SDK_INT >= 26) {
+            pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
+                if (!settings.balanceAutoRefreshEnabled && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                    pendingBalanceAutoEnable = true
+                    requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
+                } else updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
+            }, matchWrap())
+        } else pageBody.addView(text(
+            "الفحص التلقائي لرد USSD غير متاح على Android 4.4.4؛ استخدم الاستعلام اليدوي من بطاقة كل شريحة ثم احفظ الرصيد الظاهر.",
+            13f, C_MUTED, true
+        ))
 
         pageBody.addView(button("فحص الشريحتين الآن") {
             if (Build.VERSION.SDK_INT < 26) {
@@ -2662,6 +2669,74 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun showDenominationManager(operatorKey: String) {
+        val operator = operators.values.firstOrNull { it.type.key == operatorKey } ?: run {
+            toast("تعذر العثور على الشركة"); return
+        }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        val scroll = ScrollView(this).apply { addView(panel) }
+        val dialog = AlertDialog.Builder(this).setTitle("فئات ${operator.name}").setView(scroll)
+            .setNegativeButton("إغلاق", null).create()
+
+        fun persistCatalog(updated: String) {
+            val parsed = validateCatalog(updated)
+            check(storage.saveCatalogJson(updated)) { "تعذر حفظ الفئات على الجهاز" }
+            catalogJson = updated
+            operators = parsed
+        }
+        fun renderRows() {
+            panel.removeAllViews()
+            val latest = operators.values.firstOrNull { it.type.key == operatorKey } ?: return
+            panel.addView(text("عدد الفئات: ${latest.denominations.size}", 14f, C_BLUE, true))
+            panel.addView(button("إضافة فئة جديدة") { editCategory(null) }, matchWrap())
+            latest.denominations.sortedBy { it.units }.forEach { category ->
+                val card = cardColumn()
+                card.addView(text("${category.formatUnits()} وحدة", 17f, C_TEXT, true))
+                card.addView(text("سعر الفئة: ${formatPlainNumber(category.price)}", 13f, C_MUTED, false))
+                val compact = isCompactWidth()
+                val actions = LinearLayout(this).apply { orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+                actions.addView(button("تعديل الفئة") { editCategory(category) },
+                    if (compact) LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(4) }
+                    else LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(4) })
+                actions.addView(button("حذف الفئة") { deleteCategory(category) },
+                    if (compact) LinearLayout.LayoutParams(-1, dp(54))
+                    else LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(4) })
+                card.addView(actions); panel.addView(card)
+            }
+        }
+        fun editCategory(existing: Denomination?) {
+            val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)) }
+            val units = edit("كمية الرصيد", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
+                existing?.let { setText(formatPlainNumber(it.units)) }
+            }
+            val price = edit("سعر شراء الفئة", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
+                existing?.let { setText(formatPlainNumber(it.price)) }
+            }
+            form.addView(label("كمية الرصيد")); form.addView(units, matchWrap())
+            form.addView(label("سعر الفئة حسب عملة الشركة")); form.addView(price, matchWrap())
+            AlertDialog.Builder(this).setTitle(if (existing == null) "إضافة فئة" else "تعديل الفئة").setView(form)
+                .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
+                    runCatching {
+                        val updated = if (existing == null) addDenominationToCatalog(catalogJson, operatorKey, units.text.toString(), price.text.toString())
+                        else updateDenominationInCatalog(catalogJson, operatorKey, existing.units, units.text.toString(), price.text.toString())
+                        persistCatalog(updated)
+                    }.onSuccess { toast("تم حفظ فئات ${operator.name}"); renderRows() }
+                        .onFailure { toast(it.message ?: "تعذر حفظ الفئة") }
+                }.show()
+        }
+        fun deleteCategory(category: Denomination) {
+            val current = operators.values.firstOrNull { it.type.key == operatorKey }
+            if ((current?.denominations?.size ?: 0) <= 1) { toast("يجب إبقاء فئة واحدة على الأقل لكل شركة"); return }
+            AlertDialog.Builder(this).setMessage("حذف فئة ${category.formatUnits()} وحدة من ${operator.name}؟")
+                .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
+                    runCatching { persistCatalog(removeDenominationFromCatalog(catalogJson, operatorKey, category.units)) }
+                        .onSuccess { toast("تم حذف الفئة"); renderRows() }
+                        .onFailure { toast(it.message ?: "تعذر حذف الفئة") }
+                }.show()
+        }
+        renderRows(); dialog.show()
+    }
+
     private fun renderOperatorSettings(operatorKey: String) {
         val operator = operators.values.firstOrNull { it.type.key == operatorKey }
         if (operator == null) {
@@ -2681,6 +2756,9 @@ class MainActivity : Activity() {
             else "بيانات هذه الشركة مستقلة عن بقية الشركات.",
             12f, C_MUTED, false
         ))
+        pageBody.addView(button("إدارة فئات التحويل — تعديل أو حذف") {
+            showDenominationManager(operatorKey)
+        }, matchWrap())
 
         fun addField(target: LinearLayout, hint: String, value: String, secret: Boolean): EditText {
             target.addView(label(hint))

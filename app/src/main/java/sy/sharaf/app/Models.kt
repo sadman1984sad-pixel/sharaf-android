@@ -466,11 +466,17 @@ fun mergeRemoteDenominations(localJson: String, remoteJson: String): String {
         val localDenominations = localOperator.optJSONArray("denominations") ?: JSONArray()
         val defaultOperator = defaultOperators.optJSONObject(key)
         val defaultDenominations = defaultOperator?.optJSONArray("denominations") ?: JSONArray()
+        val deletedUnits = mutableSetOf<Double>()
+        val deletedArray = localOperator.optJSONArray("deleted_denominations") ?: JSONArray()
+        for (i in 0 until deletedArray.length()) {
+            deletedArray.optDouble(i, Double.NaN).takeIf { it.isFinite() }?.let { deletedUnits.add(it) }
+        }
 
         val merged = mutableListOf<JSONObject>()
         for (i in 0 until remoteDenominations.length()) {
             val remoteItem = remoteDenominations.getJSONObject(i)
             val units = remoteItem.getDouble("units")
+            if (deletedUnits.any { kotlin.math.abs(it - units) <= 0.000001 }) continue
             val localItem = findByUnits(localDenominations, units)
             val defaultItem = findByUnits(defaultDenominations, units)
             val userChangedPrice = localItem != null &&
@@ -614,6 +620,60 @@ fun addDenominationToCatalog(jsonText: String, operatorKey: String, unitsRaw: St
         }
     }
     denoms.put(JSONObject().put("units", units).put("price", price))
+    val deleted = operator.optJSONArray("deleted_denominations") ?: JSONArray()
+    val remainingDeleted = JSONArray()
+    for (i in 0 until deleted.length()) {
+        val value = deleted.optDouble(i, Double.NaN)
+        if (!value.isFinite() || kotlin.math.abs(value - units) > 0.000001) remainingDeleted.put(value)
+    }
+    operator.put("deleted_denominations", remainingDeleted)
+    return root.toString(2)
+}
+
+fun updateDenominationInCatalog(jsonText: String, operatorKey: String, oldUnits: Double, unitsRaw: String, priceRaw: String): String {
+    fun parseAmount(raw: String): Double? = normalizeDigits(raw.trim()).replace('٫', '.').replace(',', '.').toDoubleOrNull()
+    val units = parseAmount(unitsRaw); val price = parseAmount(priceRaw)
+    require(units != null && units.isFinite() && units > 0.0 && price != null && price.isFinite() && price >= 0.0) {
+        "أدخل كمية وسعراً صحيحين"
+    }
+    val root = JSONObject(jsonText); val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
+    val denoms = operator.getJSONArray("denominations"); var oldIndex = -1
+    for (i in 0 until denoms.length()) {
+        val current = denoms.getJSONObject(i).getDouble("units")
+        if (kotlin.math.abs(current - oldUnits) <= 0.000001) oldIndex = i
+        else require(kotlin.math.abs(current - units) > 0.000001) { "هذه الفئة موجودة مسبقاً" }
+    }
+    require(oldIndex >= 0) { "الفئة المراد تعديلها لم تعد موجودة" }
+    val updated = JSONArray()
+    for (i in 0 until denoms.length()) {
+        if (i == oldIndex) updated.put(JSONObject().put("units", units).put("price", price))
+        else updated.put(denoms.getJSONObject(i))
+    }
+    operator.put("denominations", updated)
+    val deleted = operator.optJSONArray("deleted_denominations") ?: JSONArray()
+    val remainingDeleted = JSONArray()
+    for (i in 0 until deleted.length()) {
+        val value = deleted.optDouble(i, Double.NaN)
+        if (!value.isFinite() || (kotlin.math.abs(value - oldUnits) > 0.000001 && kotlin.math.abs(value - units) > 0.000001)) remainingDeleted.put(value)
+    }
+    if (kotlin.math.abs(oldUnits - units) > 0.000001) remainingDeleted.put(oldUnits)
+    operator.put("deleted_denominations", remainingDeleted)
+    return root.toString(2)
+}
+
+fun removeDenominationFromCatalog(jsonText: String, operatorKey: String, units: Double): String {
+    require(units.isFinite() && units > 0.0) { "الفئة غير صالحة" }
+    val root = JSONObject(jsonText); val operator = root.getJSONObject("operators").getJSONObject(operatorKey)
+    val denoms = operator.getJSONArray("denominations"); val kept = JSONArray(); var removed = false
+    for (i in 0 until denoms.length()) {
+        val item = denoms.getJSONObject(i)
+        if (kotlin.math.abs(item.getDouble("units") - units) <= 0.000001) removed = true else kept.put(item)
+    }
+    require(removed) { "الفئة غير موجودة" }; require(kept.length() > 0) { "يجب إبقاء فئة واحدة على الأقل" }
+    operator.put("denominations", kept)
+    val deleted = operator.optJSONArray("deleted_denominations") ?: JSONArray()
+    if ((0 until deleted.length()).none { kotlin.math.abs(deleted.optDouble(it) - units) <= 0.000001 }) deleted.put(units)
+    operator.put("deleted_denominations", deleted)
     return root.toString(2)
 }
 
