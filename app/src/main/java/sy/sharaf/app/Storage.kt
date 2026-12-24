@@ -68,6 +68,7 @@ class LocalStorage(context: Context) {
             distributorPassword = "",
             operatorCredentials = migrated,
             usdRate = prefs.getString("usd_rate", "0")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            useExchangeRate = prefs.getBoolean("use_exchange_rate", false),
             profitType = "PERCENT",
             profitValue = migratedProfitPercent,
             mtnProfitPercent = prefs.getString("mtn_profit_percent", null)?.toDoubleOrNull()
@@ -100,6 +101,7 @@ class LocalStorage(context: Context) {
             .putString("syriatel_tpl", s.syriatelTemplate)
             .putString("mtn_tpl", s.mtnTemplate)
             .putString("usd_rate", s.usdRate.toString())
+            .putBoolean("use_exchange_rate", s.useExchangeRate)
             .putString("profit_type", "PERCENT")
             .putString("profit_value", s.mtnProfitPercent.toString())
             .putString("mtn_profit_percent", s.mtnProfitPercent.toString())
@@ -170,11 +172,12 @@ class LocalStorage(context: Context) {
     }
 
     fun saveBalanceSnapshot(snapshot: BalanceSnapshot): Boolean {
+        val merged = mergeBalanceSnapshot(loadBalanceSnapshot(snapshot.operatorKey), snapshot)
         return prefs.edit()
-            .putString("balance.${snapshot.operatorKey}.response", snapshot.responseText)
-            .putString("balance.${snapshot.operatorKey}.amount", snapshot.amount?.toString() ?: "")
-            .putLong("balance.${snapshot.operatorKey}.updated_at", snapshot.updatedAt)
-            .putString("balance.${snapshot.operatorKey}.error", snapshot.error)
+            .putString("balance.${merged.operatorKey}.response", merged.responseText)
+            .putString("balance.${merged.operatorKey}.amount", merged.amount?.toString() ?: "")
+            .putLong("balance.${merged.operatorKey}.updated_at", merged.updatedAt)
+            .putString("balance.${merged.operatorKey}.error", merged.error)
             .commit()
     }
 
@@ -255,6 +258,7 @@ class LocalStorage(context: Context) {
             put("distributorCode", current.distributorCode)
             put("distributorPassword", current.distributorPassword)
             put("usdRate", current.usdRate)
+            put("useExchangeRate", current.useExchangeRate)
             put("profitType", current.profitType)
             put("profitValue", current.profitValue)
             put("mtnProfitPercent", current.mtnProfitPercent)
@@ -361,6 +365,7 @@ class LocalStorage(context: Context) {
             distributorPassword = settingsObject.optString("distributorPassword", ""),
             operatorCredentials = credentials,
             usdRate = settingsObject.optDouble("usdRate", 0.0),
+            useExchangeRate = settingsObject.optBoolean("useExchangeRate", false),
             profitType = settingsObject.optString("profitType", "PERCENT"),
             profitValue = settingsObject.optDouble("profitValue", 5.0),
             mtnProfitPercent = settingsObject.optDouble("mtnProfitPercent", 5.0),
