@@ -3014,7 +3014,6 @@ class MainActivity : Activity() {
                     orientation = if (isCompactWidth()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(8), dp(6), dp(8), dp(6))
-                    background = roundedBackground(C_CARD, 10f, C_BORDER)
                 }
                 val info = text("${denomination.formatUnits()} وحدة  •  ${formatPlainNumber(denomination.price)} ${if (operator.currency.equals("USD", true)) "$" else "ل.س"}", 14f, C_TEXT, true)
                 row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
