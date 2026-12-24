@@ -119,7 +119,7 @@ class LegacyTextInputCompatibilityTest {
     }
 
     private fun sendLongPress(instrumentation: Instrumentation, view: View) {
-        lateinit var downTime: Long
+        var downTime = 0L
         instrumentation.runOnMainSync {
             assertTrue("Test view must be visible.", view.isShown)
             view.requestFocus()
