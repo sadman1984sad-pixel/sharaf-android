@@ -617,6 +617,32 @@ fun addDenominationToCatalog(jsonText: String, operatorKey: String, unitsRaw: St
     return root.toString(2)
 }
 
+fun updateDenominationInCatalog(jsonText: String, operatorKey: String, oldUnits: Double, unitsRaw: String, priceRaw: String): String {
+    fun parseAmount(raw: String): Double? = normalizeDigits(raw.trim()).replace('٫', '.').replace(',', '.').toDoubleOrNull()
+    val units = parseAmount(unitsRaw)
+    val price = parseAmount(priceRaw)
+    require(units != null && units.isFinite() && units > 0 && price != null && price.isFinite() && price >= 0) { "أدخل كمية وسعراً صحيحين" }
+    val root = JSONObject(jsonText)
+    val denoms = root.getJSONObject("operators").getJSONObject(operatorKey).getJSONArray("denominations")
+    val index = (0 until denoms.length()).firstOrNull { kotlin.math.abs(denoms.getJSONObject(it).getDouble("units") - oldUnits) <= 0.000001 }
+        ?: error("الفئة المطلوب تعديلها غير موجودة")
+    for (i in 0 until denoms.length()) if (i != index) require(kotlin.math.abs(denoms.getJSONObject(i).getDouble("units") - units) > 0.000001) { "توجد فئة أخرى بالقيمة نفسها" }
+    denoms.put(index, JSONObject().put("units", units).put("price", price))
+    return root.toString(2)
+}
+
+fun deleteDenominationFromCatalog(jsonText: String, operatorKey: String, units: Double): String {
+    val root = JSONObject(jsonText)
+    val denoms = root.getJSONObject("operators").getJSONObject(operatorKey).getJSONArray("denominations")
+    val index = (0 until denoms.length()).firstOrNull { kotlin.math.abs(denoms.getJSONObject(it).getDouble("units") - units) <= 0.000001 }
+        ?: error("الفئة المطلوب حذفها غير موجودة")
+    require(denoms.length() > 1) { "لا يمكن حذف آخر فئة للشركة؛ أضف فئة بديلة أولاً" }
+    val updated = JSONArray()
+    for (i in 0 until denoms.length()) if (i != index) updated.put(denoms.getJSONObject(i))
+    root.getJSONObject("operators").getJSONObject(operatorKey).put("denominations", updated)
+    return root.toString(2)
+}
+
 fun serializeRecords(records: List<TransferRecord>): String {
     val arr = JSONArray()
     records.forEach { r ->
