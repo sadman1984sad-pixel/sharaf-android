@@ -26,13 +26,6 @@ class ModelsTest {
         assertNull(detectOperator("092", catalog))
     }
 
-    @Test fun transferResponseClassifierOnlyAcceptsExplicitCarrierOutcomes() {
-        assertEquals(TransferStatus.SUCCEEDED, transferStatusFromCarrierResponse("تم التحويل بنجاح"))
-        assertEquals(TransferStatus.FAILED, transferStatusFromCarrierResponse("فشل التحويل: رصيد غير كاف"))
-        assertNull(transferStatusFromCarrierResponse("يرجى الانتظار"))
-        assertNull(transferStatusFromCarrierResponse("تم استلام طلبك"))
-    }
-
     @Test fun computesProfitAndRoundsFinalPrice() {
         val settings = AppSettings(profitValue = 5.0, roundingStep = 5)
         val result = computePrice(syriatel, Denomination(100.0, 100.0), settings)
@@ -247,24 +240,6 @@ class ModelsTest {
         assertEquals(125.5, findMatchingDenomination(operator, "125.5")!!.units, 0.0001)
         assertNull(findMatchingDenomination(operator, "100.01"))
         assertNull(findMatchingDenomination(operator, ""))
-    }
-
-    @Test fun denominationEditChangesUnitsAndPriceWithoutAffectingOtherCarrier() {
-        val initial = """{"operators":{"mtn":{"name":"MTN","prefixes":["094"],"price_currency":"USD","denominations":[{"units":10,"price":1},{"units":20,"price":2}]},"syriatel":{"name":"سيريتل","prefixes":["093"],"price_currency":"SYP_NEW","denominations":[{"units":10,"price":10}]}}}"""
-        val edited = updateDenominationInCatalog(initial, "mtn", 10.0, "١٢", "1.25")
-        val parsed = validateCatalog(edited)
-        assertEquals(listOf(12.0, 20.0), parsed.values.first { it.type.key == "mtn" }.denominations.map { it.units })
-        assertEquals(1.25, parsed.values.first { it.type.key == "mtn" }.denominations.first().price, 0.0001)
-        assertEquals(listOf(10.0), parsed.values.first { it.type.key == "syriatel" }.denominations.map { it.units })
-    }
-
-    @Test fun deletedDenominationsStayDeletedAfterRemoteRefresh() {
-        val local = removeDenominationFromCatalog(DEFAULT_CATALOG_JSON, "mtn", 2500.0)
-        val remote = """{"operators":{"mtn":{"price_currency":"USD","denominations":[{"units":2500,"price":2.5},{"units":3000,"price":3.0}]}}}"""
-        val merged = validateCatalog(mergeRemoteDenominations(local, remote))
-        val mtn = merged.values.first { it.type.key == "mtn" }
-        assert(!mtn.denominations.any { it.units == 2500.0 })
-        assert(mtn.denominations.any { it.units == 3000.0 })
     }
 
     @Test fun manuallyAddedDenominationsAreAvailableAndSortedForCarrier() {

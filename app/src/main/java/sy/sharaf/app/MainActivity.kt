@@ -114,7 +114,6 @@ class MainActivity : Activity() {
     // Expensive split-plan searches run away from Android's main/UI thread.
     private val bundlePlannerExecutor = Executors.newSingleThreadExecutor()
     private val balanceQueryExecutor = Executors.newSingleThreadExecutor()
-    private val transferUssdExecutor = Executors.newSingleThreadExecutor()
     private val bundlePlanHandler = Handler(Looper.getMainLooper())
     private var bundlePlanGeneration = 0L
     private var bundlePlanFuture: Future<*>? = null
@@ -1077,7 +1076,7 @@ class MainActivity : Activity() {
             } else if (denom == null) {
                 balanceText.text = if (typedCategory.isBlank()) "—" else typedCategory
                 priceText.text = "—"
-                breakdown.text = "لا توجد فئة مطابقة؛ أضف هذه الفئة أو عدّلها من إعدادات الشركة"
+                breakdown.text = "لا توجد فئة مطابقة؛ استخدم خطط التحويل"
             } else {
                 val price = calculatePrice(selected, denom)
                 balanceText.text = denom.formatUnits()
@@ -1299,6 +1298,8 @@ class MainActivity : Activity() {
         val direct = Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
         val action: () -> Unit = {
             runCatching {
+                val directAllowed = Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
+                executeUssdCall(this, code, simId, directAllowed)
                 val now = System.currentTimeMillis()
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now))
                 records = listOf(TransferRecord(
@@ -1308,47 +1309,9 @@ class MainActivity : Activity() {
                     finalPriceSyp = price?.third ?: 0.0, status = TransferStatus.PENDING, note = note
                 )) + records
                 storage.saveRecords(records)
-                check(storage.loadRecords().any { it.id == now }) { "تعذر حفظ سجل التحويل" }
-                if (Build.VERSION.SDK_INT >= 26 && onOpened == null) {
-                    toast("تم إرسال طلب التحويل إلى الشركة؛ ننتظر رد الشبكة لتحديث الحالة")
-                    transferUssdExecutor.execute {
-                        val responseResult = runCatching {
-                            UssdApi26.query(this, subscriptionIdFromSimId(simId), code, 40L)
-                        }
-                        bundlePlanHandler.post {
-                            val response = responseResult.getOrNull()
-                            val detectedStatus = response?.let { transferStatusFromCarrierResponse(it) }
-                            if (detectedStatus != null) {
-                                records = records.map { if (it.id == now) it.copy(status = detectedStatus, note = listOf(it.note, "رد الشبكة: $response").filter { s -> s.isNotBlank() }.joinToString(" • ")) else it }
-                                storage.saveRecords(records)
-                                toast(if (detectedStatus == TransferStatus.SUCCEEDED) "أكد رد الشركة نجاح التحويل تلقائياً" else "أكد رد الشركة فشل التحويل")
-                                if (currentPage == "history") showPage("history", remember = false)
-                            } else if (response != null) {
-                                AlertDialog.Builder(this)
-                                    .setTitle("رد شركة الاتصالات")
-                                    .setMessage("$response\n\nلم يتعرف شرف على نتيجة صريحة؛ بقيت العملية بانتظار التأكيد.")
-                                    .setPositiveButton("تأكيد النجاح") { _, _ -> updateRecord(now, TransferStatus.SUCCEEDED) }
-                                    .setNegativeButton("تأكيد الفشل") { _, _ -> updateRecord(now, TransferStatus.FAILED) }
-                                    .setNeutralButton("لاحقاً", null)
-                                    .show()
-                            } else {
-                                val reason = responseResult.exceptionOrNull()?.message ?: "لم يصل رد قابل للقراءة"
-                                AlertDialog.Builder(this)
-                                    .setTitle("تعذر قراءة نتيجة التحويل")
-                                    .setMessage("$reason\n\nلم يعتبر شرف فتح الطلب نجاحاً؛ بقيت العملية بانتظار التأكيد.")
-                                    .setPositiveButton("حسناً", null).show()
-                            }
-                        }
-                    }
-                } else {
-                    executeUssdCall(
-                        this, code, simId,
-                        Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
-                    )
-                    onOpened?.invoke(now)
-                    toast("تم فتح كود USSD؛ اقرأ رد الشركة ثم أكّد النتيجة من السجل")
-                }
-            }.onFailure { toast("تعذر بدء التحويل: ${it.message ?: "خطأ"}") }
+                onOpened?.invoke(now)
+                toast("تم فتح كود USSD؛ العملية بانتظار تأكيدك في السجل")
+            }.onFailure { toast("تعذر فتح كود التحويل: ${it.message ?: "خطأ"}") }
             Unit
         }
         if (Build.VERSION.SDK_INT >= 23 && !direct) {
@@ -1739,34 +1702,27 @@ class MainActivity : Activity() {
                 item.addView(text("الحالة: ${record.status.title}", 13f,
                     if (record.status == TransferStatus.SUCCEEDED) C_BLUE else C_MUTED, true))
                 item.addView(text("الربح المحتسب: ${formatPlainNumber(if (record.status == TransferStatus.SUCCEEDED) record.profitSyp else 0.0)} ل.س", 12f, C_MUTED, false))
-                val compactActions = isCompactWidth()
-                val row = LinearLayout(this).apply {
-                    orientation = if (compactActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                }
-                fun historyActionParams(index: Int): LinearLayout.LayoutParams =
-                    if (compactActions) LinearLayout.LayoutParams(-1, dp(58)).apply {
-                        if (index > 0) topMargin = dp(5)
-                    } else LinearLayout.LayoutParams(0, dp(58), 1f).apply {
-                        if (index > 0) leftMargin = dp(5)
-                    }
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 if (record.status == TransferStatus.PENDING) {
-                    row.addView(button("تأكيد نجاح التحويل") { updateRecord(record.id, TransferStatus.SUCCEEDED) }, historyActionParams(0))
-                    row.addView(button("تأكيد فشل التحويل") { updateRecord(record.id, TransferStatus.FAILED) }, historyActionParams(1))
+                    row.addView(button("تأكيد النجاح") { updateRecord(record.id, TransferStatus.SUCCEEDED) },
+                        LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(4) })
+                    row.addView(button("تأكيد الفشل") { updateRecord(record.id, TransferStatus.FAILED) },
+                        LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(4) })
                 } else {
-                    row.addView(button("تعديل حالة التحويل") {
+                    row.addView(button("تغيير الحالة") {
                         val names = arrayOf("بانتظار التأكيد", "ناجحة", "فاشلة")
                         AlertDialog.Builder(this).setTitle("تعديل حالة العملية")
                             .setItems(names) { _, which -> updateRecord(record.id, TransferStatus.values()[which]) }.show()
-                    }, historyActionParams(0))
+                    }, LinearLayout.LayoutParams(0, dp(54), 1f))
                 }
-                row.addView(button("حذف العملية") {
+                row.addView(button("حذف") {
                     AlertDialog.Builder(this).setMessage("حذف هذه العملية؟").setNegativeButton("إلغاء", null)
                         .setPositiveButton("حذف") { _, _ ->
                             records = records.filterNot { it.id == record.id }
                             storage.saveRecords(records)
                             renderHistory()
                         }.show()
-                }, historyActionParams(if (record.status == TransferStatus.PENDING) 2 else 1))
+                }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(6) })
                 item.addView(row)
                 results.addView(item)
             }
@@ -2259,17 +2215,17 @@ class MainActivity : Activity() {
             } else toast("تعذر حفظ فترة الفحص")
         }, matchWrap())
 
-        if (Build.VERSION.SDK_INT >= 26) {
-            pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
-                if (!settings.balanceAutoRefreshEnabled && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-                    pendingBalanceAutoEnable = true
-                    requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
-                } else updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
-            }, matchWrap())
-        } else pageBody.addView(text(
-            "الفحص التلقائي لرد USSD غير متاح على Android 4.4.4؛ استخدم الاستعلام اليدوي من بطاقة كل شريحة ثم احفظ الرصيد الظاهر.",
-            13f, C_MUTED, true
-        ))
+        pageBody.addView(button(if (settings.balanceAutoRefreshEnabled) "إيقاف الفحص التلقائي" else "تفعيل الفحص التلقائي") {
+            if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT < 26) {
+                toast("الفحص التلقائي لرد USSD غير مدعوم على هذا الإصدار. استخدم الفحص اليدوي من بطاقة كل شريحة.")
+            } else if (!settings.balanceAutoRefreshEnabled && Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                pendingBalanceAutoEnable = true
+                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), REQ_BALANCE_PERMISSION)
+            } else {
+                updateBalanceAutoRefresh(!settings.balanceAutoRefreshEnabled)
+            }
+        }, matchWrap())
 
         pageBody.addView(button("فحص الشريحتين الآن") {
             if (Build.VERSION.SDK_INT < 26) {
@@ -2706,84 +2662,6 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun showDenominationManager(operatorKey: String) {
-        val operator = operators.values.firstOrNull { it.type.key == operatorKey } ?: run {
-            toast("تعذر العثور على الشركة"); return
-        }
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        val scroll = ScrollView(this).apply { addView(panel) }
-        val dialog = AlertDialog.Builder(this).setTitle("فئات ${operator.name}").setView(scroll)
-            .setNegativeButton("إغلاق", null).create()
-
-        fun persistCatalog(updated: String) {
-            val parsed = validateCatalog(updated)
-            check(storage.saveCatalogJson(updated)) { "تعذر حفظ الفئات على الجهاز" }
-            catalogJson = updated
-            operators = parsed
-        }
-        lateinit var renderRows: () -> Unit
-        lateinit var editCategory: (Denomination?) -> Unit
-        lateinit var deleteCategory: (Denomination) -> Unit
-
-        renderRows = {
-            panel.removeAllViews()
-            val latest = operators.values.firstOrNull { it.type.key == operatorKey }
-            if (latest != null) {
-                panel.addView(text("عدد الفئات: ${latest.denominations.size}", 14f, C_BLUE, true))
-                panel.addView(button("إضافة فئة جديدة") { editCategory(null) }, matchWrap())
-                latest.denominations.sortedBy { it.units }.forEach { category ->
-                    val card = cardColumn()
-                    card.addView(text("${category.formatUnits()} وحدة", 17f, C_TEXT, true))
-                    card.addView(text("سعر الفئة: ${formatPlainNumber(category.price)}", 13f, C_MUTED, false))
-                    val compact = isCompactWidth()
-                    val actions = LinearLayout(this).apply { orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
-                    actions.addView(button("تعديل الفئة") { editCategory(category) },
-                        if (compact) LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(4) }
-                        else LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(4) })
-                    actions.addView(button("حذف الفئة") { deleteCategory(category) },
-                        if (compact) LinearLayout.LayoutParams(-1, dp(54))
-                        else LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(4) })
-                    card.addView(actions); panel.addView(card)
-                }
-            }
-        }
-        editCategory = { existing ->
-            val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)) }
-            val units = edit("كمية الرصيد", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
-                existing?.let { setText(formatPlainNumber(it.units)) }
-            }
-            val price = edit("سعر شراء الفئة", false, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
-                existing?.let { setText(formatPlainNumber(it.price)) }
-            }
-            form.addView(label("كمية الرصيد")); form.addView(units, matchWrap())
-            form.addView(label("سعر الفئة حسب عملة الشركة")); form.addView(price, matchWrap())
-            AlertDialog.Builder(this).setTitle(if (existing == null) "إضافة فئة" else "تعديل الفئة").setView(form)
-                .setNegativeButton("إلغاء", null).setPositiveButton("حفظ") { _, _ ->
-                    runCatching {
-                        val updated = if (existing == null) addDenominationToCatalog(catalogJson, operatorKey, units.text.toString(), price.text.toString())
-                        else updateDenominationInCatalog(catalogJson, operatorKey, existing.units, units.text.toString(), price.text.toString())
-                        persistCatalog(updated)
-                    }.onSuccess { toast("تم حفظ فئات ${operator.name}"); renderRows() }
-                        .onFailure { toast(it.message ?: "تعذر حفظ الفئة") }
-                }.show()
-        }
-        deleteCategory = { category ->
-            val current = operators.values.firstOrNull { it.type.key == operatorKey }
-            if ((current?.denominations?.size ?: 0) <= 1) {
-                toast("يجب إبقاء فئة واحدة على الأقل لكل شركة")
-            } else {
-                AlertDialog.Builder(this).setMessage("حذف فئة ${category.formatUnits()} وحدة من ${operator.name}؟")
-                    .setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
-                        runCatching { persistCatalog(removeDenominationFromCatalog(catalogJson, operatorKey, category.units)) }
-                            .onSuccess { toast("تم حذف الفئة"); renderRows() }
-                            .onFailure { toast(it.message ?: "تعذر حذف الفئة") }
-                    }.show()
-            }
-        }
-        renderRows()
-        dialog.show()
-    }
-
     private fun renderOperatorSettings(operatorKey: String) {
         val operator = operators.values.firstOrNull { it.type.key == operatorKey }
         if (operator == null) {
@@ -2803,9 +2681,6 @@ class MainActivity : Activity() {
             else "بيانات هذه الشركة مستقلة عن بقية الشركات.",
             12f, C_MUTED, false
         ))
-        pageBody.addView(button("إدارة فئات التحويل — تعديل أو حذف") {
-            showDenominationManager(operatorKey)
-        }, matchWrap())
 
         fun addField(target: LinearLayout, hint: String, value: String, secret: Boolean): EditText {
             target.addView(label(hint))
