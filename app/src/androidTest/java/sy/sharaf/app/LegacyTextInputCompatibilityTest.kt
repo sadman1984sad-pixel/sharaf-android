@@ -119,28 +119,32 @@ class LegacyTextInputCompatibilityTest {
     }
 
     private fun sendLongPress(instrumentation: Instrumentation, view: View) {
-        val location = IntArray(2)
+        lateinit var downTime: Long
         instrumentation.runOnMainSync {
             assertTrue("Test view must be visible.", view.isShown)
             view.requestFocus()
-            view.getLocationOnScreen(location)
+            val x = view.width / 2f
+            val y = view.height / 2f
+            downTime = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(
+                downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0
+            )
+            // Dispatch to the target view directly: API 19 does not grant the
+            // instrumentation process INJECT_EVENTS for cross-window input.
+            view.dispatchTouchEvent(down)
+            down.recycle()
         }
-        val x = location[0] + (view.width / 2f)
-        val y = location[1] + (view.height / 2f)
-        val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(
-            downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0
-        )
-        instrumentation.sendPointerSync(down)
-        down.recycle()
 
         SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 350L)
 
-        val up = MotionEvent.obtain(
-            downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0
-        )
-        instrumentation.sendPointerSync(up)
-        up.recycle()
+        instrumentation.runOnMainSync {
+            val up = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP,
+                view.width / 2f, view.height / 2f, 0
+            )
+            view.dispatchTouchEvent(up)
+            up.recycle()
+        }
         instrumentation.waitForIdleSync()
     }
 }
