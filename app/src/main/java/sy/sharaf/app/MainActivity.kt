@@ -114,6 +114,7 @@ class MainActivity : Activity() {
     // Expensive split-plan searches run away from Android's main/UI thread.
     private val bundlePlannerExecutor = Executors.newSingleThreadExecutor()
     private val balanceQueryExecutor = Executors.newSingleThreadExecutor()
+    private val transferUssdExecutor = Executors.newSingleThreadExecutor()
     private val bundlePlanHandler = Handler(Looper.getMainLooper())
     private var bundlePlanGeneration = 0L
     private var bundlePlanFuture: Future<*>? = null
@@ -1298,8 +1299,6 @@ class MainActivity : Activity() {
         val direct = Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
         val action: () -> Unit = {
             runCatching {
-                val directAllowed = Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
-                executeUssdCall(this, code, simId, directAllowed)
                 val now = System.currentTimeMillis()
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now))
                 records = listOf(TransferRecord(
@@ -1308,10 +1307,45 @@ class MainActivity : Activity() {
                     baseCostSyp = price?.first ?: 0.0, profitSyp = price?.second ?: 0.0,
                     finalPriceSyp = price?.third ?: 0.0, status = TransferStatus.PENDING, note = note
                 )) + records
-                storage.saveRecords(records)
+                check(storage.saveRecords(records)) { "تعذر حفظ سجل التحويل" }
                 onOpened?.invoke(now)
-                toast("تم فتح كود USSD؛ العملية بانتظار تأكيدك في السجل")
-            }.onFailure { toast("تعذر فتح كود التحويل: ${it.message ?: "خطأ"}") }
+
+                if (Build.VERSION.SDK_INT >= 26) {
+                    toast("تم إرسال طلب التحويل إلى الشركة؛ ننتظر رد الشبكة لتحديث الحالة")
+                    transferUssdExecutor.execute {
+                        val responseResult = runCatching {
+                            UssdApi26.query(this, subscriptionIdFromSimId(simId), code, 40L)
+                        }
+                        bundlePlanHandler.post {
+                            val response = responseResult.getOrNull()
+                            val detectedStatus = response?.let { transferStatusFromCarrierResponse(it) }
+                            if (detectedStatus != null) {
+                                records = records.map { if (it.id == now) it.copy(status = detectedStatus, note = listOf(it.note, "رد الشبكة: $response").filter { s -> s.isNotBlank() }.joinToString(" • ")) else it }
+                                storage.saveRecords(records)
+                                toast(if (detectedStatus == TransferStatus.SUCCEEDED) "أكد رد الشركة نجاح التحويل تلقائياً" else "أكد رد الشركة فشل التحويل")
+                                if (currentPage == "history") showPage("history", remember = false)
+                            } else if (response != null) {
+                                AlertDialog.Builder(this)
+                                    .setTitle("رد شركة الاتصالات")
+                                    .setMessage("$response\n\nلم يتعرف شرف على نتيجة صريحة؛ بقيت العملية بانتظار التأكيد.")
+                                    .setPositiveButton("تأكيد النجاح") { _, _ -> updateRecord(now, TransferStatus.SUCCEEDED) }
+                                    .setNegativeButton("تأكيد الفشل") { _, _ -> updateRecord(now, TransferStatus.FAILED) }
+                                    .setNeutralButton("لاحقاً", null)
+                                    .show()
+                            } else {
+                                val reason = responseResult.exceptionOrNull()?.message ?: "لم يصل رد قابل للقراءة"
+                                AlertDialog.Builder(this)
+                                    .setTitle("تعذر قراءة نتيجة التحويل")
+                                    .setMessage("$reason\n\nلم يعتبر شرف فتح الطلب نجاحاً؛ بقيت العملية بانتظار التأكيد.")
+                                    .setPositiveButton("حسناً", null).show()
+                            }
+                        }
+                    }
+                } else {
+                    executeUssdCall(this, code, simId, direct)
+                    toast("تم فتح كود USSD؛ على هذا الإصدار تبقى العملية بانتظار تأكيدك من رد الشركة")
+                }
+            }.onFailure { toast("تعذر بدء التحويل: ${it.message ?: "خطأ"}") }
             Unit
         }
         if (Build.VERSION.SDK_INT >= 23 && !direct) {

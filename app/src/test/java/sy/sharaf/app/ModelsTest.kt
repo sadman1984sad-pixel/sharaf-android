@@ -26,6 +26,13 @@ class ModelsTest {
         assertNull(detectOperator("092", catalog))
     }
 
+    @Test fun transferResponseClassifierOnlyAcceptsExplicitCarrierOutcomes() {
+        assertEquals(TransferStatus.SUCCEEDED, transferStatusFromCarrierResponse("تم التحويل بنجاح"))
+        assertEquals(TransferStatus.FAILED, transferStatusFromCarrierResponse("فشل التحويل: رصيد غير كاف"))
+        assertNull(transferStatusFromCarrierResponse("يرجى الانتظار"))
+        assertNull(transferStatusFromCarrierResponse("تم استلام طلبك"))
+    }
+
     @Test fun computesProfitAndRoundsFinalPrice() {
         val settings = AppSettings(profitValue = 5.0, roundingStep = 5)
         val result = computePrice(syriatel, Denomination(100.0, 100.0), settings)

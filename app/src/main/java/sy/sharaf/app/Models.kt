@@ -103,6 +103,24 @@ fun AppSettings.profitPercentFor(operatorKey: String): Double = when (operatorKe
     else -> mtnProfitPercent
 }
 
+/** Returns a status only when the carrier response contains an explicit result phrase. */
+fun transferStatusFromCarrierResponse(response: String): TransferStatus? {
+    val normalized = response.lowercase(Locale.ROOT).replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+    val failurePhrases = listOf(
+        "فشل التحويل", "فشلت العملية", "لم تتم العملية", "تعذر تنفيذ", "تعذر اتمام",
+        "رصيد غير كاف", "رصيدك غير كاف", "رقم غير صحيح", "غير متاح", "failed",
+        "insufficient balance", "not completed", "transaction failed"
+    )
+    if (failurePhrases.any { normalized.contains(it) }) return TransferStatus.FAILED
+    val successPhrases = listOf(
+        "تم التحويل بنجاح", "تمت عملية التحويل بنجاح", "تمت العملية بنجاح",
+        "تم تنفيذ العملية بنجاح", "نجحت عملية التحويل", "successful", "successfully completed",
+        "transaction successful"
+    )
+    if (successPhrases.any { normalized.contains(it) }) return TransferStatus.SUCCEEDED
+    return null
+}
+
 data class Customer(val name: String, val phone: String) {
     val id: String get() = phone
 }
