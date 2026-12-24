@@ -756,26 +756,6 @@ class MainActivity : Activity() {
         }
         pageBody.addView(label("الفئات — اختر من القائمة أو اكتب المبلغ"))
         pageBody.addView(bundleTargetInput, matchWrap())
-        pageBody.addView(button("عرض فئات التحويل") {
-            val phone = cleanSyrianPhone(phoneInput.text.toString())
-            val selectedOp = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
-            if (selectedOp == null || selectedOp.denominations.isEmpty()) {
-                toast("اختر شركة الاتصالات أولاً")
-            } else {
-                val categoryLabels = selectedOp.denominations.map { it.formatUnits() + " وحدة" }.toTypedArray()
-                AlertDialog.Builder(this)
-                    .setTitle("فئات ${selectedOp.name}")
-                    .setItems(categoryLabels) { _, which ->
-                        val selectedValue = selectedOp.denominations[which].formatUnits()
-                        bundleTargetInput.setText(selectedValue, false)
-                        bundleTargetInput.setSelection(bundleTargetInput.text.length)
-                        refreshPreview()
-                        scheduleBundlePlansRefresh()
-                    }
-                    .setNegativeButton("إغلاق", null)
-                    .show()
-            }
-        }, matchWrap())
         val notesInput = edit("ملاحظة اختيارية للتحويل", false,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
             minLines = 1
@@ -1146,6 +1126,27 @@ class MainActivity : Activity() {
             bundlePlansPanel.visibility = View.GONE
             refreshPreview()
         }
+
+        pageBody.addView(button("عرض فئات التحويل") {
+            val phone = cleanSyrianPhone(phoneInput.text.toString())
+            val selectedOp = currentOperator(opSpinner.selectedItemPosition, opEntries, phone)
+            if (selectedOp == null || selectedOp.denominations.isEmpty()) {
+                toast("اختر شركة الاتصالات أولاً")
+            } else {
+                val categoryLabels = selectedOp.denominations.map { it.formatUnits() + " وحدة" }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("فئات ${selectedOp.name}")
+                    .setItems(categoryLabels) { _, which ->
+                        val selectedValue = selectedOp.denominations[which].formatUnits()
+                        bundleTargetInput.setText(selectedValue, false)
+                        bundleTargetInput.setSelection(bundleTargetInput.text.length)
+                        refreshPreview()
+                        scheduleBundlePlansRefresh()
+                    }
+                    .setNegativeButton("إغلاق", null)
+                    .show()
+            }
+        }, matchWrap())
 
         opSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
