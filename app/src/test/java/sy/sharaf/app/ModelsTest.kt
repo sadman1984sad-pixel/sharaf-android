@@ -56,11 +56,44 @@ class ModelsTest {
         assertEquals(8.0, settings.profitPercentFor("syriatel"), 0.0001)
     }
 
-    @Test fun refusesMtnPriceWithoutUserSuppliedExchangeRate() {
-        val mtn = OperatorData(OperatorType.MTN, "MTN", listOf("094"), "USD", listOf(Denomination(100.0, 1.0)))
+    @Test fun calculatesMtnUsingPercentageWithoutExchangeByDefault() {
+        val mtn = OperatorData(OperatorType.MTN, "MTN", listOf("094"), "USD", listOf(Denomination(25.0, 0.21)))
+        val result = computePrice(mtn, Denomination(25.0, 0.21), AppSettings(mtnProfitPercent = 20.0, roundingStep = 0))
+        assertEquals(25.0, result.first, 0.0001)
+        assertEquals(5.0, result.second, 0.0001)
+        assertEquals(30.0, result.third, 0.0001)
+    }
+
+    @Test fun convertsMtnUsdCostOnlyWhenExchangeOptionIsEnabled() {
+        val mtn = OperatorData(OperatorType.MTN, "MTN", listOf("094"), "USD", listOf(Denomination(25.0, 0.21)))
+        val result = computePrice(mtn, Denomination(25.0, 0.21), AppSettings(
+            usdRate = 200.0, useExchangeRate = true, mtnProfitPercent = 20.0, roundingStep = 0
+        ))
+        assertEquals(42.0, result.first, 0.0001)
+        assertEquals(8.4, result.second, 0.0001)
+        assertEquals(50.4, result.third, 0.0001)
+    }
+
+    @Test fun requiresExchangeRateOnlyWhenExplicitOptionIsEnabled() {
+        val mtn = OperatorData(OperatorType.MTN, "MTN", listOf("094"), "USD", listOf(Denomination(25.0, 0.21)))
         assertThrows(IllegalArgumentException::class.java) {
-            computePrice(mtn, Denomination(100.0, 1.0), AppSettings(usdRate = 0.0))
+            computePrice(mtn, Denomination(25.0, 0.21), AppSettings(useExchangeRate = true, usdRate = 0.0))
         }
+    }
+
+    @Test fun extractsTheBalanceValueFromCarrierReplies() {
+        assertEquals(380.0, parseBalanceAmount("مسبق الدفع: 380 NSYP\\nاللاحق للدفع: 0 NSYP")!!, 0.0001)
+        assertEquals(1346.49, parseBalanceAmount("إن قيمة رصيدك من هذا الحساب هو 1346.49")!!, 0.0001)
+    }
+
+    @Test fun unparseableReplyDoesNotEraseLastConfirmedBalance() {
+        val previous = BalanceSnapshot("mtn", "Balance 120", 120.0, 1000L, "")
+        val incoming = BalanceSnapshot("mtn", "تعذر استخراج الرصيد", null, 2000L, "لا توجد قيمة")
+        val merged = mergeBalanceSnapshot(previous, incoming)
+        assertEquals(120.0, merged.amount!!, 0.0001)
+        assertEquals(1000L, merged.updatedAt)
+        assertEquals("تعذر استخراج الرصيد", merged.responseText)
+        assertEquals("لا توجد قيمة", merged.error)
     }
 
     @Test fun supportsAdditionalOperatorIdentity() {

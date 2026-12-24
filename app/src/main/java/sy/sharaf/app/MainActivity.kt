@@ -94,6 +94,11 @@ class MainActivity : Activity() {
     private var customers: List<Customer> = emptyList()
     private var availableSims: List<SimOption> = emptyList()
     private var pendingTransferPhone = ""
+    // Keep the transfer form stable when the theme rebuilds the view hierarchy.
+    private var transferPhoneValue = ""
+    private var transferCategoryValue = ""
+    private var transferNotesValue = ""
+    private var transferOperatorKey = ""
     private var contactSearchGeneration = 0L
     private var contactPermissionRequested = false
     private val contactSearchExecutor = Executors.newSingleThreadExecutor()
@@ -649,9 +654,20 @@ class MainActivity : Activity() {
         ), matchWrap())
 
         pageBody.addView(label("رقم الهاتف"))
-        val phoneSuggestionAdapter = ArrayAdapter<String>(
-            this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
-        )
+        val phoneSuggestionAdapter = object : ArrayAdapter<String>(
+            this, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>()
+        ) {
+            private fun styleRow(view: View): View = (view as? TextView)?.apply {
+                setTextColor(C_TEXT)
+                setBackgroundColor(C_PANEL)
+                textSize = 18f
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            } ?: view
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                styleRow(super.getView(position, convertView, parent))
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                styleRow(super.getDropDownView(position, convertView, parent))
+        }
         val phoneInput = SafeAutoCompleteTextView(this).apply {
             hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
             setTextColor(C_TEXT)
@@ -667,9 +683,13 @@ class MainActivity : Activity() {
             threshold = 3
             setAdapter(phoneSuggestionAdapter)
             setDropDownBackgroundDrawable(rounded(C_PANEL, 8))
-            if (pendingTransferPhone.isNotBlank()) setText(pendingTransferPhone)
+            when {
+                pendingTransferPhone.isNotBlank() -> setText(pendingTransferPhone)
+                transferPhoneValue.isNotBlank() -> setText(transferPhoneValue)
+            }
         }
         pendingTransferPhone = ""
+        transferPhoneValue = phoneInput.text.toString()
         val phoneEntryRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -696,6 +716,8 @@ class MainActivity : Activity() {
         val opSpinner = spinner(opEntries.map { it.name }).apply {
             visibility = View.GONE
         }
+        val restoredOperatorIndex = opEntries.indexOfFirst { it.type.key == transferOperatorKey }
+        if (restoredOperatorIndex >= 0) opSpinner.setSelection(restoredOperatorIndex)
         // Compact carrier marks replace the large company selector; phone-prefix detection
         // selects the matching mark automatically, while tapping either mark allows override.
         val carrierMarks = LinearLayout(this).apply {
@@ -728,12 +750,27 @@ class MainActivity : Activity() {
         pageBody.addView(carrierMarks, matchWrap())
         pageBody.addView(opSpinner, matchWrap())
 
-        val categoryAdapter = ArrayAdapter<String>(
-            this, android.R.layout.simple_dropdown_item_1line, mutableListOf()
-        )
+        val categoryAdapter = object : ArrayAdapter<String>(
+            this, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>()
+        ) {
+            private fun styleRow(view: View): View = (view as? TextView)?.apply {
+                setTextColor(C_TEXT)
+                setBackgroundColor(C_PANEL)
+                textSize = 19f
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            } ?: view
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                styleRow(super.getView(position, convertView, parent))
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                styleRow(super.getDropDownView(position, convertView, parent))
+        }
         // Track which carrier owns the visible category list. Phone-prefix detection
         // must switch both the selected carrier and its denominations, not only its badge.
-        var categoryOperatorKey = ""
+        var categoryOperatorKey = opEntries.getOrNull(opSpinner.selectedItemPosition)?.type?.key.orEmpty()
+        opEntries.getOrNull(opSpinner.selectedItemPosition)?.denominations?.map { it.formatUnits() }?.let {
+            categoryAdapter.addAll(it)
+        }
+        if (transferOperatorKey.isBlank()) transferOperatorKey = categoryOperatorKey
         val bundleTargetInput = SafeAutoCompleteTextView(this).apply {
             hint = "اختر فئة أو اكتب المبلغ"
             setTextColor(C_TEXT)
@@ -750,6 +787,7 @@ class MainActivity : Activity() {
             completionHint = "الفئات المتاحة"
             setAdapter(categoryAdapter)
             setDropDownBackgroundDrawable(rounded(C_PANEL, 8))
+            if (transferCategoryValue.isNotBlank()) setText(transferCategoryValue, false)
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus && categoryAdapter.count > 0) post { showDropDown() }
             }
@@ -760,7 +798,15 @@ class MainActivity : Activity() {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
             minLines = 1
             maxLines = 3
+            if (transferNotesValue.isNotBlank()) setText(transferNotesValue)
         }
+        notesInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                transferNotesValue = s?.toString().orEmpty()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         val bundlePlansPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -952,8 +998,8 @@ class MainActivity : Activity() {
                     priceText.text = formatPlainNumber(finalTotal) + " ل.س"
                     breakdown.text = "تكلفة الخطة: ${formatPlainNumber(baseTotal)} • الربح: ${formatPlainNumber(profitTotal)}"
                 } else {
-                    priceText.text = "أدخل سعر الصرف"
-                    breakdown.text = "اضبط سعر الصرف في إعدادات الشركة"
+                    priceText.text = "تعذر حساب السعر"
+                    breakdown.text = "تحقق من إعدادات الربح أو فعّل سعر الصرف عند الحاجة"
                 }
             }
         }
@@ -1015,7 +1061,7 @@ class MainActivity : Activity() {
                 toast("صيغة USSD يجب أن تبدأ بـ * وتنتهي بـ #")
             } else {
                 val price = calculatePrice(op, denom)
-                val priceNote = if (price == null) "\nملاحظة: السعر والربح لن يُسجّلا كمبالغ محسوبة حتى تضبط سعر الصرف." else ""
+                val priceNote = if (price == null) "\nملاحظة: تحقق من إعدادات الربح أو فعّل خيار سعر الصرف وأدخل قيمته إذا كنت تريد التحويل من الدولار." else ""
                 val noteText = if (note.isBlank()) "" else "\nملاحظات: " + note
                 AlertDialog.Builder(this)
                     .setTitle("تأكيد التحويل")
@@ -1052,11 +1098,14 @@ class MainActivity : Activity() {
             if (detected != null) {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
+                transferOperatorKey = detected.key
             }
             val selectedIndex = opEntries.indexOfFirst { it.type == selected?.type }
             val selectedKey = selected?.type?.key.orEmpty()
             if (selectedKey != categoryOperatorKey) {
                 categoryOperatorKey = selectedKey
+                transferOperatorKey = selectedKey
+                transferCategoryValue = ""
                 val categoryLabels = selected?.denominations?.map { it.formatUnits() }.orEmpty()
                 categoryAdapter.clear()
                 categoryAdapter.addAll(categoryLabels)
@@ -1103,7 +1152,7 @@ class MainActivity : Activity() {
                 val price = calculatePrice(selected, denom)
                 balanceText.text = denom.formatUnits()
                 priceText.text = price?.third?.let { formatPlainNumber(it) + " ل.س" }
-                    ?: "أدخل سعر الصرف في الإعدادات"
+                    ?: "تعذر حساب السعر"
                 breakdown.text = if (price == null) "تعذر حساب السعر" else
                     "التكلفة: " + formatPlainNumber(price.first) + " • الربح: " + formatPlainNumber(price.second)
             }
@@ -1117,6 +1166,8 @@ class MainActivity : Activity() {
                 return
             }
             categoryOperatorKey = key
+            transferOperatorKey = key
+            transferCategoryValue = ""
             val categoryLabels = op?.denominations?.map { it.formatUnits() }.orEmpty()
             categoryAdapter.clear()
             categoryAdapter.addAll(categoryLabels)
@@ -1166,6 +1217,7 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val raw = s?.toString().orEmpty()
+                transferCategoryValue = raw
                 val normalized = normalizeDigits(raw).replace('٫', '.')
                 if (normalized != raw) {
                     bundleTargetInput.setText(normalized)
@@ -1282,6 +1334,7 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val rawPhone = s?.toString().orEmpty()
+                transferPhoneValue = rawPhone
                 refreshPhoneSuggestions(rawPhone)
                 val phone = cleanSyrianPhone(rawPhone)
                 val found = detectOperator(phone, operators)
@@ -1887,7 +1940,9 @@ class MainActivity : Activity() {
                         .setMessage(message)
                         .setPositiveButton("حسناً", null)
                         .show()
-                    if (currentPage == "balances") showPage("balances", remember = false)
+                    if (currentPage == "balances" || currentPage == "transfer") {
+                        showPage(currentPage, remember = false)
+                    }
                 }.onFailure { error ->
                     AlertDialog.Builder(this)
                         .setTitle("تعذر استعلام $title")
@@ -2600,8 +2655,29 @@ class MainActivity : Activity() {
 
     private fun renderGeneralSettings() {
         pageBody.addView(text("الإعدادات العامة والتسعير", 16f, C_TEXT, true))
+        val exchangeRateToggle = CheckBox(this).apply {
+            text = "تفعيل تحويل تكلفة MTN من الدولار إلى الليرة بسعر الصرف"
+            isChecked = settings.useExchangeRate
+            textSize = 16f
+            setTextColor(C_TEXT)
+            if (Build.VERSION.SDK_INT >= 21) {
+                buttonTintList = android.content.res.ColorStateList.valueOf(C_BLUE)
+            }
+        }
+        pageBody.addView(exchangeRateToggle, matchWrap())
         val rate = settingField("سعر صرف الدولار بالليرة السورية", settings.usdRate.toString(), false,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply {
+            isEnabled = exchangeRateToggle.isChecked
+            alpha = if (isEnabled) 1f else 0.55f
+        }
+        exchangeRateToggle.setOnCheckedChangeListener { _, enabled ->
+            rate.isEnabled = enabled
+            rate.alpha = if (enabled) 1f else 0.55f
+        }
+        pageBody.addView(text(
+            "عند إيقاف الخيار يُحسب سعر MTN على قيمة الفئة نفسها مع نسبة الربح فقط. عند تفعيله تُحوّل تكلفة الفئة بالدولار إلى الليرة قبل إضافة الربح.",
+            12f, C_MUTED, false
+        ))
         val mtnProfit = settingField("نسبة ربح البائع لـ MTN (%)", settings.mtnProfitPercent.toString(), false,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         val syriatelProfit = settingField("نسبة ربح البائع لسيريتل (%)", settings.syriatelProfitPercent.toString(), false,
@@ -2617,17 +2693,21 @@ class MainActivity : Activity() {
         pageBody.addView(text("تحديث تلقائي كل 24 ساعة عند توفر الإنترنت، مع الاحتفاظ بالقائمة السابقة عند فشل الاتصال.", 11f, C_MUTED, false))
         pageBody.addView(button("تحديث الفئات من الإنترنت الآن") { syncCatalogFromInternet(force = true, notifyUser = true) })
         pageBody.addView(button("حفظ الإعدادات العامة") {
-            val rateValue = rate.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+            val useExchangeRate = exchangeRateToggle.isChecked
+            val rateValue = if (useExchangeRate)
+                rate.text.toString().replace(',', '.').toDoubleOrNull() ?: Double.NaN
+            else settings.usdRate
             val mtnProfitValue = mtnProfit.text.toString().replace(',', '.').toDoubleOrNull()
             val syriatelProfitValue = syriatelProfit.text.toString().replace(',', '.').toDoubleOrNull()
             val validMargins = listOf(mtnProfitValue, syriatelProfitValue).all {
                 it != null && it.isFinite() && it in 0.0..1000.0
             }
-            if (!rateValue.isFinite() || rateValue < 0 || !validMargins) {
-                toast("تحقق من سعر الصرف ونسب الربح (من 0 إلى 1000%)")
+            if ((useExchangeRate && (!rateValue.isFinite() || rateValue <= 0.0)) || !validMargins) {
+                toast("تحقق من سعر الصرف عند تفعيل التحويل، ومن نسب الربح (من 0 إلى 1000%)")
             } else {
                 settings = settings.copy(
                     usdRate = rateValue,
+                    useExchangeRate = useExchangeRate,
                     profitType = "PERCENT",
                     profitValue = mtnProfitValue!!,
                     mtnProfitPercent = mtnProfitValue!!,
@@ -2639,10 +2719,11 @@ class MainActivity : Activity() {
                 val verified = saved && restored.usdRate == settings.usdRate &&
                     restored.mtnProfitPercent == settings.mtnProfitPercent &&
                     restored.syriatelProfitPercent == settings.syriatelProfitPercent &&
+                    restored.useExchangeRate == settings.useExchangeRate &&
                     restored.roundingStep == settings.roundingStep
                 if (verified) {
                     settings = restored
-                    toast("تم حفظ سعر الصرف ونسب ربح الشركتين والتحقق منها")
+                    toast("تم حفظ طريقة الحساب ونسب ربح الشركتين والتحقق منها")
                 } else {
                     toast("تعذر التحقق من حفظ الإعدادات. لم يتم الإعلان عن نجاح الحفظ.")
                 }
