@@ -64,6 +64,8 @@ data class AppSettings(
     val operatorCredentials: Map<String, OperatorCredentials> = emptyMap(),
     // Zero means the user has not supplied a verified exchange rate yet.
     val usdRate: Double = 0.0,
+    // Convert MTN USD catalogue costs to SYP only when the seller explicitly enables this option.
+    val useExchangeRate: Boolean = false,
     // Legacy shared fields are retained for safe migration from older builds.
     val profitType: String = "PERCENT",
     val profitValue: Double = 5.0,
@@ -114,6 +116,14 @@ data class BalanceSnapshot(
     val updatedAt: Long = 0L,
     val error: String = ""
 )
+
+/** Keep the last confirmed numeric balance when a later network response has no parseable amount. */
+fun mergeBalanceSnapshot(previous: BalanceSnapshot, incoming: BalanceSnapshot): BalanceSnapshot {
+    require(previous.operatorKey == incoming.operatorKey) { "لا يمكن دمج أرصدة شركتين مختلفتين" }
+    val confirmedAmount = incoming.amount?.takeIf { it.isFinite() && it >= 0.0 }
+    return if (confirmedAmount != null) incoming
+    else incoming.copy(amount = previous.amount, updatedAt = previous.updatedAt)
+}
 
 data class BalanceAlert(
     val id: Long,
@@ -221,9 +231,15 @@ fun normalizeDigits(value: String): String = value.map { ch ->
 
 fun parseBalanceAmount(response: String): Double? {
     val normalized = normalizeDigits(response).replace('٫', '.').replace('،', ',')
-    val balanceLabel = Regex("(?i)(?:رصيد(?:ك)?(?:\\s+الحالي)?|balance|credit)[^0-9]{0,30}([0-9]+(?:[.,][0-9]+)?)")
-    val candidate = balanceLabel.find(normalized)?.groupValues?.getOrNull(1)
-        ?: Regex("(?<![0-9])([0-9]+(?:[.,][0-9]+)?)(?![0-9])").find(normalized)?.groupValues?.getOrNull(1)
+    val number = "([0-9]+(?:[.,][0-9]+)?)"
+    // Prefer an explicitly labelled balance, including common prepaid/postpaid carrier replies.
+    val labelledPatterns = listOf(
+        Regex("(?i)(?:رصيد(?:ك)?(?:\\s+الحالي)?|balance|credit)[^0-9]{0,60}$number"),
+        Regex("(?i)(?:مسبق(?:ة)?\\s+الدفع|prepaid)[^0-9]{0,60}$number")
+    )
+    val candidate = labelledPatterns.firstNotNullOfOrNull { pattern ->
+        pattern.find(normalized)?.groupValues?.getOrNull(1)
+    } ?: Regex("(?<![0-9])$number(?![0-9])").find(normalized)?.groupValues?.getOrNull(1)
     return candidate?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
 }
 
@@ -328,8 +344,14 @@ fun computePrice(
     val profitPercent = settings.profitPercentFor(operatorData.type.key)
     require(profitPercent.isFinite() && profitPercent >= 0.0 && profitPercent <= 1000.0) { "نسبة الربح غير صالحة" }
     val base = if (operatorData.currency.equals("USD", ignoreCase = true)) {
-        require(settings.usdRate.isFinite() && settings.usdRate > 0.0) { "أدخل سعر الصرف أولاً" }
-        BigDecimal(denom.price.toString()).multiply(BigDecimal(settings.usdRate.toString()))
+        if (settings.useExchangeRate) {
+            require(settings.usdRate.isFinite() && settings.usdRate > 0.0) { "أدخل سعر الصرف أولاً" }
+            BigDecimal(denom.price.toString()).multiply(BigDecimal(settings.usdRate.toString()))
+        } else {
+            // Percentage-only mode uses the denomination's face value in SYP.
+            // USD catalogue acquisition costs are used only in explicit exchange mode.
+            BigDecimal(denom.units.toString())
+        }
     } else {
         BigDecimal(denom.price.toString())
     }
