@@ -1098,7 +1098,7 @@ class MainActivity : Activity() {
             if (detected != null) {
                 val idx = opEntries.indexOfFirst { it.type == detected }
                 if (idx >= 0 && opSpinner.selectedItemPosition != idx) opSpinner.setSelection(idx)
-                transferOperatorKey = found.key
+                transferOperatorKey = detected.key
             }
             val selectedIndex = opEntries.indexOfFirst { it.type == selected?.type }
             val selectedKey = selected?.type?.key.orEmpty()
@@ -2660,7 +2660,9 @@ class MainActivity : Activity() {
             isChecked = settings.useExchangeRate
             textSize = 16f
             setTextColor(C_TEXT)
-            buttonTintList = android.content.res.ColorStateList.valueOf(C_BLUE)
+            if (Build.VERSION.SDK_INT >= 21) {
+                buttonTintList = android.content.res.ColorStateList.valueOf(C_BLUE)
+            }
         }
         pageBody.addView(exchangeRateToggle, matchWrap())
         val rate = settingField("سعر صرف الدولار بالليرة السورية", settings.usdRate.toString(), false,
