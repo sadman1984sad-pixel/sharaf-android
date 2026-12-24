@@ -1308,9 +1308,7 @@ class MainActivity : Activity() {
                     finalPriceSyp = price?.third ?: 0.0, status = TransferStatus.PENDING, note = note
                 )) + records
                 check(storage.saveRecords(records)) { "تعذر حفظ سجل التحويل" }
-                onOpened?.invoke(now)
-
-                if (Build.VERSION.SDK_INT >= 26) {
+                if (Build.VERSION.SDK_INT >= 26 && onOpened == null) {
                     toast("تم إرسال طلب التحويل إلى الشركة؛ ننتظر رد الشبكة لتحديث الحالة")
                     transferUssdExecutor.execute {
                         val responseResult = runCatching {
@@ -1342,8 +1340,12 @@ class MainActivity : Activity() {
                         }
                     }
                 } else {
-                    executeUssdCall(this, code, simId, direct)
-                    toast("تم فتح كود USSD؛ على هذا الإصدار تبقى العملية بانتظار تأكيدك من رد الشركة")
+                    executeUssdCall(
+                        this, code, simId,
+                        Build.VERSION.SDK_INT < 23 || checkSelfPermissionCompat(Manifest.permission.CALL_PHONE)
+                    )
+                    onOpened?.invoke(now)
+                    toast("تم فتح كود USSD؛ اقرأ رد الشركة ثم أكّد النتيجة من السجل")
                 }
             }.onFailure { toast("تعذر بدء التحويل: ${it.message ?: "خطأ"}") }
             Unit
