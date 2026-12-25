@@ -667,23 +667,18 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(12), dp(12), dp(12))
             } ?: view
 
-            // The candidate set is already filtered by phone suffix in refreshPhoneSuggestions.
-            // Disable ArrayAdapter's default starts-with filtering so "244" can match "09...244".
-            override fun getFilter(): android.widget.Filter = object : android.widget.Filter() {
-                override fun performFiltering(constraint: CharSequence?): FilterResults {
-                    val rows = (0 until count).mapNotNull { getItem(it) }
-                    return FilterResults().apply {
-                        values = rows
-                        count = rows.size
-                    }
-                }
+            // Suggestions are filtered manually from the local contacts/customer index.
+            // Android's background AutoComplete filter must not read or rewrite this adapter:
+            // doing so races with refreshPhoneSuggestions and can crash when a row is tapped.
+            private val noOpFilter = object : android.widget.Filter() {
+                override fun performFiltering(constraint: CharSequence?): FilterResults =
+                    FilterResults().apply { values = emptyList<String>(); count = 0 }
+
                 override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
-                    val rows = results?.values as? List<*> ?: emptyList<Any>()
-                    clear()
-                    rows.forEach { row -> (row as? String)?.let { add(it) } }
-                    notifyDataSetChanged()
+                    // Keep the manually published suffix matches unchanged.
                 }
             }
+            override fun getFilter(): android.widget.Filter = noOpFilter
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                 styleRow(super.getView(position, convertView, parent))
@@ -721,11 +716,12 @@ class MainActivity : Activity() {
             runCatching {
                 startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_PICK_TRANSFER_CONTACT)
             }.onFailure { toast("تعذر فتح سجل الأسماء") }
-        }, LinearLayout.LayoutParams(dp(58), dp(64)).apply { leftMargin = dp(6) })
-        phoneEntryRow.addView(button("آخر الأرقام") {
-            showRecentTransferPhones(phoneInput)
-        }, LinearLayout.LayoutParams(dp(104), dp(64)).apply { leftMargin = dp(4) })
+        }, LinearLayout.LayoutParams(dp(52), dp(64)).apply { leftMargin = dp(6) })
         pageBody.addView(phoneEntryRow, matchWrap())
+        // Keep the phone number field wide; recent numbers live on their own row.
+        pageBody.addView(button("آخر الأرقام") {
+            showRecentTransferPhones(phoneInput)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
 
         val customerMatchText = text("اكتب آخر 3 أرقام لعرض جهات الاتصال والأسماء المطابقة", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
@@ -1339,17 +1335,21 @@ class MainActivity : Activity() {
         }
 
         phoneInput.setOnItemClickListener { _, _, position, _ ->
-            // Read from the adapter's currently filtered row, not a parallel list
-            // that can become misaligned when ArrayAdapter applies its own filtering.
-            val selectedSuggestion = phoneSuggestionAdapter.getItem(position).orEmpty()
+            // Resolve the tapped row immediately, then suppress text-change lookups
+            // while replacing the three-digit suffix with the complete phone number.
+            val selectedSuggestion = phoneSuggestionAdapter.getItem(position)?.toString().orEmpty()
             val selectedPhone = cleanSyrianPhone(selectedSuggestion.substringBefore("  • ").trim())
             if (isValidSyrianMobile(selectedPhone)) {
                 applyingPhoneSuggestion = true
-                phoneInput.setText(selectedPhone, false)
-                phoneInput.setSelection(phoneInput.text.length)
-                phoneInput.dismissDropDown()
-                applyingPhoneSuggestion = false
-                updateCustomerMatch(selectedPhone)
+                try {
+                    phoneInput.dismissDropDown()
+                    phoneInput.setText(selectedPhone, false)
+                    phoneInput.setSelection(phoneInput.text?.length ?: 0)
+                    transferPhoneValue = selectedPhone
+                    updateCustomerMatch(selectedPhone)
+                } finally {
+                    applyingPhoneSuggestion = false
+                }
                 refreshPreview()
                 scheduleBundlePlansRefresh()
             }
