@@ -1367,9 +1367,11 @@ class MainActivity : Activity() {
             else -> op.ussdTemplate
         }
         if (op.type.key == OperatorType.MTN.key && credentials.pin.isBlank()) return ""
+        // Syriatel's visible denomination and pricing stay in new SYP; only its legacy USSD amount is converted to old-lira units.
+        val ussdDenom = ussdDenomination(op.type.key, denom)
         val requiredValues = mapOf(
             "{PHONE}" to phone,
-            "{AMOUNT}" to (denom?.formatUnits() ?: ""),
+            "{AMOUNT}" to (ussdDenom?.formatUnits() ?: ""),
             "{PIN}" to credentials.pin,
             "{BIN}" to credentials.binCode,
             "{DISTRIBUTOR}" to credentials.distributorCode,
@@ -1381,7 +1383,7 @@ class MainActivity : Activity() {
         )
         if (requiredValues.any { (placeholder, value) -> template.contains(placeholder) && value.isBlank() }) return ""
         return buildUssdCode(
-            template, phone, denom, credentials.pin, credentials.binCode,
+            template, phone, ussdDenom, credentials.pin, credentials.binCode,
             credentials.distributorCode, credentials.distributorPassword,
             credentials.serviceB, credentials.serviceC, credentials.serviceD, credentials.serviceE
         )
