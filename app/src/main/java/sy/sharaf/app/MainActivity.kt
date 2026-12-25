@@ -660,12 +660,22 @@ class MainActivity : Activity() {
         val phoneSuggestionAdapter = object : ArrayAdapter<String>(
             this, android.R.layout.simple_dropdown_item_1line, mutableListOf<String>()
         ) {
-            private fun styleRow(view: View): View = (view as? TextView)?.apply {
-                setTextColor(C_TEXT)
-                setBackgroundColor(C_PANEL)
-                textSize = 18f
-                setPadding(dp(12), dp(12), dp(12), dp(12))
-            } ?: view
+            private fun styleRow(view: View, position: Int): View {
+                val label = getItem(position)?.toString().orEmpty()
+                val separator = label.indexOf("  • ")
+                val number = if (separator >= 0) label.substring(0, separator) else label
+                val name = if (separator >= 0) label.substring(separator + 4) else ""
+                return (view as? TextView)?.apply {
+                    text = if (name.isNotBlank()) "$name\n$number" else number
+                    setTextColor(C_TEXT)
+                    setBackgroundColor(C_PANEL)
+                    textSize = 17f
+                    isSingleLine = false
+                    maxLines = 3
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    minHeight = dp(54)
+                } ?: view
+            }
 
             // Suggestions are filtered manually from the local contacts/customer index.
             // Android's background AutoComplete filter must not read or rewrite this adapter:
@@ -681,9 +691,9 @@ class MainActivity : Activity() {
             override fun getFilter(): android.widget.Filter = noOpFilter
 
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                styleRow(super.getView(position, convertView, parent))
+                styleRow(super.getView(position, convertView, parent), position)
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
-                styleRow(super.getDropDownView(position, convertView, parent))
+                styleRow(super.getDropDownView(position, convertView, parent), position)
         }
         val phoneInput = SafeAutoCompleteTextView(this).apply {
             hint = "اكتب آخر 3 أرقام للعثور على الزبون"
@@ -1334,12 +1344,26 @@ class MainActivity : Activity() {
             }
         }
 
-        phoneInput.setOnItemClickListener { _, _, position, _ ->
-            // Resolve the tapped row immediately, then suppress text-change lookups
-            // while replacing the three-digit suffix with the complete phone number.
-            val selectedSuggestion = phoneSuggestionAdapter.getItem(position)?.toString().orEmpty()
-            val selectedPhone = cleanSyrianPhone(selectedSuggestion.substringBefore("  • ").trim())
-            if (isValidSyrianMobile(selectedPhone)) {
+        phoneInput.setOnItemClickListener { parent, _, position, _ ->
+            // Older Samsung autocomplete popups can deliver a stale row position
+            // while the background contact lookup refreshes the adapter. Resolve
+            // the selected label defensively and never let a stale click crash the app.
+            runCatching {
+                val selectedSuggestion = when {
+                    position in 0 until phoneSuggestionAdapter.count ->
+                        phoneSuggestionAdapter.getItem(position)?.toString().orEmpty()
+                    position >= 0 && position < (parent?.count ?: 0) ->
+                        parent?.getItemAtPosition(position)?.toString().orEmpty()
+                    else -> ""
+                }
+                val separator = selectedSuggestion.indexOf("  • ")
+                val selectedPhone = cleanSyrianPhone(
+                    if (separator >= 0) selectedSuggestion.substring(0, separator).trim() else ""
+                )
+                if (!isValidSyrianMobile(selectedPhone)) {
+                    phoneInput.dismissDropDown()
+                    return@setOnItemClickListener
+                }
                 applyingPhoneSuggestion = true
                 try {
                     phoneInput.dismissDropDown()
@@ -1352,6 +1376,10 @@ class MainActivity : Activity() {
                 }
                 refreshPreview()
                 scheduleBundlePlansRefresh()
+            }.onFailure {
+                applyingPhoneSuggestion = false
+                phoneInput.dismissDropDown()
+                toast("تعذر اختيار الاقتراح؛ حاول مرة أخرى")
             }
         }
 
