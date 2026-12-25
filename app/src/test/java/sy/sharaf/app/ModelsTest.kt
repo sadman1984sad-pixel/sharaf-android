@@ -14,6 +14,12 @@ class ModelsTest {
         denominations = listOf(Denomination(100.0, 100.0))
     )
 
+    @Test fun syriatelLegacyUssdAmountUsesOldLiraWhileMtnRemainsUnchanged() {
+        assertEquals("6250", ussdDenomination(OperatorType.SYRIATEL.key, Denomination(62.5, 65.0))!!.formatUnits())
+        assertEquals("192", ussdDenomination(OperatorType.SYRIATEL.key, Denomination(1.92, 2.0))!!.formatUnits())
+        assertEquals("62.5", ussdDenomination(OperatorType.MTN.key, Denomination(62.5, 65.0))!!.formatUnits())
+    }
+
     @Test fun cleansInternationalAndArabicIndicPhoneDigits() {
         assertEquals("0941234567", cleanSyrianPhone("+963 94 123 4567"))
         assertEquals("0931234567", cleanSyrianPhone("٠٩٣١٢٣٤٥٦٧"))
