@@ -284,7 +284,7 @@ fun findCustomersByPhoneDigits(
     return customers.asSequence()
         .filter { customer ->
             val number = normalizeDigits(cleanSyrianPhone(customer.phone)).filter { it.isDigit() }
-            number.contains(query)
+            number.endsWith(query)
         }
         .distinctBy { cleanSyrianPhone(it.phone) }
         .take(limit)

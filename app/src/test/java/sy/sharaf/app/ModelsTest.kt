@@ -241,32 +241,33 @@ class ModelsTest {
         assertEquals(emptyList<BalanceCheckRecord>(), deserializeBalanceChecks(json))
     }
 
-    @Test fun findsCustomersByAnyThreeConsecutivePhoneDigits() {
+    @Test fun findsCustomersByLastThreePhoneDigits() {
         val customers = listOf(
             Customer("أحمد", "0931234567"),
             Customer("محمد", "0949871234"),
             Customer("ليلى", "0995550000")
         )
         assertEquals(
-            listOf("أحمد", "محمد"),
-            findCustomersByPhoneDigits(customers, "123").map { it.name }
+            listOf("أحمد"),
+            findCustomersByPhoneDigits(customers, "567").map { it.name }
         )
         assertEquals(
-            listOf("أحمد", "محمد"),
-            findCustomersByPhoneDigits(customers, "١٢٣").map { it.name }
+            listOf("محمد"),
+            findCustomersByPhoneDigits(customers, "٢٣٤").map { it.name }
         )
+        assertEquals(emptyList<Customer>(), findCustomersByPhoneDigits(customers, "123"))
         assertEquals(emptyList<Customer>(), findCustomersByPhoneDigits(customers, "12"))
     }
 
-    @Test fun partialPhoneLookupHonorsSuggestionLimitAndIgnoresFormatting() {
+    @Test fun suffixPhoneLookupHonorsSuggestionLimitAndIgnoresFormatting() {
         val customers = listOf(
             Customer("أحمد", "+963 94 123 4567"),
-            Customer("محمود", "0931239999"),
-            Customer("رنا", "0991238888")
+            Customer("محمود", "0931239567"),
+            Customer("رنا", "0991238567")
         )
         assertEquals(
             listOf("أحمد", "محمود"),
-            findCustomersByPhoneDigits(customers, "123", limit = 2).map { it.name }
+            findCustomersByPhoneDigits(customers, "567", limit = 2).map { it.name }
         )
     }
 

@@ -103,6 +103,8 @@ class MainActivity : Activity() {
     private var contactPermissionRequested = false
     private val contactSearchExecutor = Executors.newSingleThreadExecutor()
     private val contactNameByPhone = mutableMapOf<String, String>()
+    // Loaded only after the user starts a contact search; stays on-device and is refreshed on resume.
+    private var cachedDevicePhoneContacts: List<Pair<String, String>>? = null
     private var historySearchQuery = ""
     private var historyFromDate = ""
     private var historyToDate = ""
@@ -164,6 +166,7 @@ class MainActivity : Activity() {
             settings = storage.loadSettings()
             records = storage.loadRecords()
             customers = storage.loadCustomers()
+            cachedDevicePhoneContacts = null
             if (currentPage == "balances") showPage("balances", remember = false)
         }
     }
@@ -663,13 +666,32 @@ class MainActivity : Activity() {
                 textSize = 18f
                 setPadding(dp(12), dp(12), dp(12), dp(12))
             } ?: view
+
+            // The candidate set is already filtered by phone suffix in refreshPhoneSuggestions.
+            // Disable ArrayAdapter's default starts-with filtering so "244" can match "09...244".
+            override fun getFilter(): android.widget.Filter = object : android.widget.Filter() {
+                override fun performFiltering(constraint: CharSequence?): FilterResults {
+                    val rows = (0 until count).mapNotNull { getItem(it) }
+                    return FilterResults().apply {
+                        values = rows
+                        count = rows.size
+                    }
+                }
+                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                    val rows = results?.values as? List<*> ?: emptyList<Any>()
+                    clear()
+                    rows.forEach { row -> (row as? String)?.let { add(it) } }
+                    notifyDataSetChanged()
+                }
+            }
+
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                 styleRow(super.getView(position, convertView, parent))
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
                 styleRow(super.getDropDownView(position, convertView, parent))
         }
         val phoneInput = SafeAutoCompleteTextView(this).apply {
-            hint = "اكتب الرقم أو أول 3 أرقام للبحث عن زبون"
+            hint = "اكتب آخر 3 أرقام للعثور على الزبون"
             setTextColor(C_TEXT)
             setHintTextColor(C_MUTED)
             textSize = 22f
@@ -700,9 +722,12 @@ class MainActivity : Activity() {
                 startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_PICK_TRANSFER_CONTACT)
             }.onFailure { toast("تعذر فتح سجل الأسماء") }
         }, LinearLayout.LayoutParams(dp(58), dp(64)).apply { leftMargin = dp(6) })
+        phoneEntryRow.addView(button("آخر الأرقام") {
+            showRecentTransferPhones(phoneInput)
+        }, LinearLayout.LayoutParams(dp(104), dp(64)).apply { leftMargin = dp(4) })
         pageBody.addView(phoneEntryRow, matchWrap())
 
-        val customerMatchText = text("سيظهر اسم الزبون المحفوظ عند إدخال الرقم", 14f, C_MUTED, false)
+        val customerMatchText = text("اكتب آخر 3 أرقام لعرض جهات الاتصال والأسماء المطابقة", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
         val addCustomerForPhone = button("إضافة اسم لهذا الرقم") {
             val phone = cleanSyrianPhone(phoneInput.text.toString())
@@ -1286,7 +1311,7 @@ class MainActivity : Activity() {
             val deviceContactName = if (phone.isBlank()) null else contactNameByPhone[phone]
             when {
                 phone.isBlank() -> {
-                    customerMatchText.text = "سيظهر اسم الزبون المحفوظ عند إدخال الرقم"
+                    customerMatchText.text = "اكتب آخر 3 أرقام لعرض جهات الاتصال والأسماء المطابقة"
                     customerMatchText.setTextColor(C_MUTED)
                     addCustomerForPhone.visibility = View.GONE
                 }
@@ -2569,19 +2594,68 @@ class MainActivity : Activity() {
     }
 
     private fun queryDeviceContacts(query: String, limit: Int): List<Pair<String, String>> {
-        val results = linkedMapOf<String, String>()
-        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI.buildUpon().appendPath(Uri.encode(query)).build()
-        val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
-        contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            while (cursor.moveToNext() && results.size < limit) {
-                val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty() else ""
-                val number = if (numberIndex >= 0) cleanSyrianPhone(cursor.getString(numberIndex).orEmpty()) else ""
-                if (name.isNotBlank() && isValidSyrianMobile(number) && number.contains(query) && !results.containsKey(number)) results[number] = name
+        val suffix = normalizeDigits(query).filter { it.isDigit() }
+        if (suffix.length < 3 || limit <= 0) return emptyList()
+
+        // Read the device phone-book once per activity session, off the main thread.
+        // Matching is local: only the last three (or more) digits are compared.
+        val allContacts = cachedDevicePhoneContacts ?: run {
+            val results = linkedMapOf<String, String>()
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            )?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty().trim() else ""
+                    val number = if (numberIndex >= 0) cleanSyrianPhone(cursor.getString(numberIndex).orEmpty()) else ""
+                    if (name.isNotBlank() && isValidSyrianMobile(number) && !results.containsKey(number)) {
+                        results[number] = name
+                    }
+                }
             }
+            results.map { it.key to it.value }.also { cachedDevicePhoneContacts = it }
         }
-        return results.map { it.key to it.value }
+
+        return allContacts.filter { (number, _) ->
+            normalizeDigits(number).filter { it.isDigit() }.endsWith(suffix)
+        }.take(limit)
+    }
+
+    private fun showRecentTransferPhones(target: EditText) {
+        val recentPhones = records.sortedByDescending { it.timestamp }
+            .map { cleanSyrianPhone(it.phone) }
+            .filter { isValidSyrianMobile(it) }
+            .distinct()
+            .take(10)
+
+        if (recentPhones.isEmpty()) {
+            toast("لا توجد أرقام سابقة في سجل التحويلات")
+            return
+        }
+
+        val customerNames = customers.associate { cleanSyrianPhone(it.phone) to it.name }
+        val labels = recentPhones.map { phone ->
+            val name = customerNames[phone] ?: contactNameByPhone[phone]
+            if (name.isNullOrBlank()) phone else "$name  •  $phone"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("آخر الأرقام المستخدمة")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val selectedPhone = recentPhones.getOrNull(which) ?: return@setItems
+                target.setText(selectedPhone)
+                target.setSelection(target.text.length)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun fillTransferFromPickedContact(data: Intent?) {
