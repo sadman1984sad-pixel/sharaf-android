@@ -666,7 +666,7 @@ class MainActivity : Activity() {
                 val number = if (separator >= 0) label.substring(0, separator) else label
                 val name = if (separator >= 0) label.substring(separator + 4) else ""
                 return (view as? TextView)?.apply {
-                    text = if (name.isNotBlank()) "$name\\n$number" else number
+                    text = if (name.isNotBlank()) "$name\n$number" else number
                     setTextColor(C_TEXT)
                     setBackgroundColor(C_PANEL)
                     textSize = 17f
