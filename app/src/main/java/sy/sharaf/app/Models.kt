@@ -31,6 +31,14 @@ data class Denomination(val units: Double, val price: Double) {
     fun formatUnits(): String = formatPlainNumber(units)
 }
 
+/** Syriatel catalogs store credited units in the new currency, while its legacy USSD gateway expects old-lira integers. MTN values are already in their native format. */
+fun ussdDenomination(operatorKey: String, denomination: Denomination?): Denomination? {
+    if (denomination == null || operatorKey != OperatorType.SYRIATEL.key) return denomination
+    val legacyUnits = kotlin.math.round(denomination.units * 100.0)
+    require(legacyUnits.isFinite() && legacyUnits > 0.0) { "قيمة فئة سيريتل غير صالحة" }
+    return denomination.copy(units = legacyUnits)
+}
+
 data class OperatorData(
     val type: OperatorType,
     val name: String,
