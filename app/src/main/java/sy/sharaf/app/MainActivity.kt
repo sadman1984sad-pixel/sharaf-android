@@ -721,11 +721,12 @@ class MainActivity : Activity() {
             runCatching {
                 startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_PICK_TRANSFER_CONTACT)
             }.onFailure { toast("تعذر فتح سجل الأسماء") }
-        }, LinearLayout.LayoutParams(dp(58), dp(64)).apply { leftMargin = dp(6) })
-        phoneEntryRow.addView(button("آخر الأرقام") {
-            showRecentTransferPhones(phoneInput)
-        }, LinearLayout.LayoutParams(dp(104), dp(64)).apply { leftMargin = dp(4) })
+        }, LinearLayout.LayoutParams(dp(52), dp(64)).apply { leftMargin = dp(6) })
         pageBody.addView(phoneEntryRow, matchWrap())
+        // Keep the phone number field wide; recent numbers live on their own row.
+        pageBody.addView(button("آخر الأرقام") {
+            showRecentTransferPhones(phoneInput)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
 
         val customerMatchText = text("اكتب آخر 3 أرقام لعرض جهات الاتصال والأسماء المطابقة", 14f, C_MUTED, false)
         pageBody.addView(customerMatchText, matchWrap())
