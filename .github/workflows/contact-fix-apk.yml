@@ -1,0 +1,119 @@
+name: Sharaf 1.13 contact-fix APK
+
+on:
+  push:
+    branches:
+      - fix/contact-suggestion-crash-full-name-20261225
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android 35 platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Gradle 8.9
+        run: |
+          curl --retry 4 --retry-all-errors --retry-delay 3 --fail --location --silent --show-error https://downloads.gradle.org/distributions/gradle-8.9-bin.zip --output "$RUNNER_TEMP/gradle.zip"
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Build APK
+        run: |
+          gradle :app:assembleDebug --no-daemon
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='sy.sharaf.app' versionCode='14' versionName='1.13'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+
+      - name: Check permanent signing secrets
+        id: release-signing
+        shell: bash
+        env:
+          SHARAF_KEYSTORE_BASE64: \${{ secrets.SHARAF_KEYSTORE_BASE64 }}
+          SHARAF_STORE_PASSWORD: \${{ secrets.SHARAF_STORE_PASSWORD }}
+          SHARAF_KEY_ALIAS: \${{ secrets.SHARAF_KEY_ALIAS }}
+          SHARAF_KEY_PASSWORD: \${{ secrets.SHARAF_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$SHARAF_KEYSTORE_BASE64" && -n "$SHARAF_STORE_PASSWORD" && -n "$SHARAF_KEY_ALIAS" && -n "$SHARAF_KEY_PASSWORD" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Permanent signing secrets are unavailable; publishing debug-only test APK."
+          fi
+
+      - name: Sign APK with permanent Sharaf release key
+        if: steps.release-signing.outputs.available == 'true'
+        env:
+          SHARAF_KEYSTORE_BASE64: \${{ secrets.SHARAF_KEYSTORE_BASE64 }}
+          SHARAF_STORE_PASSWORD: \${{ secrets.SHARAF_STORE_PASSWORD }}
+          SHARAF_KEY_ALIAS: \${{ secrets.SHARAF_KEY_ALIAS }}
+          SHARAF_KEY_PASSWORD: \${{ secrets.SHARAF_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/sharaf-release-signing.jks"
+          UNSIGNED="$RUNNER_TEMP/sharaf-unsigned.apk"
+          ALIGNED="$RUNNER_TEMP/sharaf-aligned.apk"
+          OUTPUT="app/build/outputs/apk/release/Sharaf-1.13-Permanent-Signed.apk"
+          mkdir -p "$(dirname "$OUTPUT")"
+          printf '%s' "$SHARAF_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          cp app/build/outputs/apk/debug/app-debug.apk "$UNSIGNED"
+          zip -q -d "$UNSIGNED" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/SIG-*' || true
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-type JKS \
+            --ks-key-alias "$SHARAF_KEY_ALIAS" \
+            --ks-pass env:SHARAF_STORE_PASSWORD \
+            --key-pass env:SHARAF_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUTPUT" \
+            "$ALIGNED"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$OUTPUT" | tee "$RUNNER_TEMP/sharaf-signature.txt"
+          ACTUAL="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2); exit}' "$RUNNER_TEMP/sharaf-signature.txt" | tr -d ':')"
+          EXPECTED="$(printf '%s' '68:EF:B3:1B:C9:00:F0:24:06:38:F5:BE:24:F7:35:C5:94:B9:2B:2D:F3:A1:C0:16:7F:7B:AF:C4:B3:A3:A2:B5' | tr '[:upper:]' '[:lower:]' | tr -d ':')"
+          test "$ACTUAL" = "$EXPECTED"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$OUTPUT" | grep -F "package: name='sy.sharaf.app' versionCode='14' versionName='1.13'"
+          sha256sum "$OUTPUT"
+
+      - name: Upload debug-only APK
+        if: steps.release-signing.outputs.available != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sharaf-transfer-v1.13-debug-only-contact-fix
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload permanent-signed APK
+        if: steps.release-signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sharaf-transfer-v1.13-permanent-signed-contact-fix
+          path: app/build/outputs/apk/release/Sharaf-1.13-Permanent-Signed.apk
+          if-no-files-found: error
+          retention-days: 30
